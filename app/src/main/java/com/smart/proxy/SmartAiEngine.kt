@@ -53,7 +53,12 @@ object SmartAiEngine {
         val message: String
     )
 
-    private val candidateModels = listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
+    private val fallbackModels = listOf(
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite"
+    )
     private val domainStats = ConcurrentHashMap<String, DomainStat>()
     private val recentEvents = ConcurrentLinkedDeque<DiagnosticEvent>()
     private val speedWindow = ArrayDeque<Long>()
@@ -78,6 +83,82 @@ object SmartAiEngine {
         ".cdninstagram.com", ".t.me", ".telegram.org", ".x.com", ".twitter.com"
     )
 
+    private fun extractApiErrorMessage(conn: HttpURLConnection): String {
+        return try {
+            val stream = conn.errorStream ?: return ""
+            val errBody = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            JSONObject(errBody).optJSONObject("error")?.optString("message") ?: errBody.take(160)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun modelPriority(name: String): Int {
+        val n = name.lowercase(Locale.US)
+        return when {
+            n == "gemini-2.5-flash" -> 0
+            n == "gemini-2.5-flash-lite" -> 1
+            n == "gemini-2.0-flash" -> 2
+            n == "gemini-2.0-flash-lite" -> 3
+            n.contains("flash") && !n.contains("exp") && !n.contains("preview") && !n.contains("1.5") -> 4
+            n.contains("flash") && !n.contains("1.5") -> 5
+            n.contains("pro") && !n.contains("exp") && !n.contains("1.5") -> 6
+            else -> 7
+        }
+    }
+
+    /**
+     * Queries Gemini ListModels API dynamically so the app always uses currently active models
+     * supported by the user's API key instead of failing on deprecated model IDs.
+     */
+    private fun discoverAvailableModels(apiKey: String): Pair<List<String>, String?> {
+        return try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 10000
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val msg = extractApiErrorMessage(conn)
+                return emptyList<String>() to "HTTP $code${if (msg.isNotEmpty()) ": $msg" else ""}"
+            }
+
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+            val arr = JSONObject(body).optJSONArray("models") ?: JSONArray()
+            val blockedKeywords = listOf(
+                "embedding", "aqa", "imagen", "veo", "tts", "audio",
+                "robotics", "computer-use", "deep-research", "vision"
+            )
+
+            val discovered = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val methods = item.optJSONArray("supportedGenerationMethods") ?: continue
+                var supportsGenerate = false
+                for (m in 0 until methods.length()) {
+                    if (methods.optString(m) == "generateContent") {
+                        supportsGenerate = true
+                        break
+                    }
+                }
+                if (!supportsGenerate) continue
+
+                val shortName = item.optString("name", "").removePrefix("models/").trim()
+                val lower = shortName.lowercase(Locale.US)
+                if (!lower.startsWith("gemini")) continue
+                if (blockedKeywords.any { lower.contains(it) }) continue
+                discovered.add(shortName)
+            }
+
+            val sorted = discovered.distinct().sortedWith(compareBy({ modelPriority(it) }, { it.length }))
+            sorted to null
+        } catch (e: Exception) {
+            emptyList<String>() to (e.message ?: "Network error")
+        }
+    }
+
     fun testGeminiConnection(context: Context, apiKey: String): AiConnectionTestResult {
         val key = apiKey.trim()
         val isFa = Locale.getDefault().language == "fa"
@@ -85,8 +166,23 @@ object SmartAiEngine {
             return AiConnectionTestResult(false, "", 0, if (isFa) "کلید API وارد نشده است." else "API key is empty.")
         }
 
-        var lastError = ""
-        for (model in candidateModels) {
+        // Step 1: Discover active models via ListModels
+        val (discoveredModels, listError) = discoverAvailableModels(key)
+        if (discoveredModels.isEmpty() && listError != null) {
+            if (listError.startsWith("HTTP 400") || listError.startsWith("HTTP 401") || listError.startsWith("HTTP 403")) {
+                val failMsg = if (isFa) "اتصال ناموفق ✗\n$listError" else "Connection Failed ✗\n$listError"
+                return AiConnectionTestResult(false, "", 0, failMsg)
+            }
+        }
+
+        val modelsToTry = if (discoveredModels.isNotEmpty()) {
+            discoveredModels.take(5)
+        } else {
+            fallbackModels
+        }
+
+        val attemptErrors = mutableListOf<String>()
+        for (model in modelsToTry) {
             val start = System.currentTimeMillis()
             try {
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
@@ -111,24 +207,30 @@ object SmartAiEngine {
                     val reportedModel = json.optString("modelVersion", model).ifBlank { model }
                     ProxyConfig.setGeminiModel(context, model)
                     val msg = if (isFa) {
-                        "اتصال موفق ✓\nمدل فعال: $reportedModel\nپینگ: ${latency}ms"
+                        "اتصال موفق ✓\nمدل فعال: $reportedModel\nپینگ: ${latency}ms" +
+                            if (discoveredModels.isNotEmpty()) "\nمدل‌های در دسترس: ${discoveredModels.size}" else ""
                     } else {
-                        "Connected ✓\nActive Model: $reportedModel\nLatency: ${latency}ms"
+                        "Connected ✓\nActive Model: $reportedModel\nLatency: ${latency}ms" +
+                            if (discoveredModels.isNotEmpty()) "\nAvailable Models: ${discoveredModels.size}" else ""
                     }
                     return AiConnectionTestResult(true, reportedModel, latency, msg)
                 } else {
-                    val errBody = try { BufferedReader(InputStreamReader(conn.errorStream, Charsets.UTF_8)).use { it.readText() } } catch (_: Exception) { "" }
-                    val apiMsg = try { JSONObject(errBody).optJSONObject("error")?.optString("message") ?: "" } catch (_: Exception) { "" }
-                    lastError = "HTTP $code${if (apiMsg.isNotEmpty()) ": $apiMsg" else ""}"
+                    val apiMsg = extractApiErrorMessage(conn).take(140)
+                    attemptErrors.add("$model -> HTTP $code${if (apiMsg.isNotEmpty()) ": $apiMsg" else ""}")
                     if (code == 400 || code == 401 || code == 403) break
                 }
             } catch (e: Exception) {
-                lastError = e.message ?: "Network error"
+                attemptErrors.add("$model -> ${e.message ?: "Network error"}")
                 break
             }
         }
 
-        val failMsg = if (isFa) "اتصال ناموفق ✗\n$lastError" else "Connection Failed ✗\n$lastError"
+        val detail = if (attemptErrors.isNotEmpty()) {
+            attemptErrors.take(2).joinToString("\n")
+        } else {
+            listError ?: "Unknown error"
+        }
+        val failMsg = if (isFa) "اتصال ناموفق ✗\n$detail" else "Connection Failed ✗\n$detail"
         return AiConnectionTestResult(false, "", 0, failMsg)
     }
 
@@ -489,8 +591,7 @@ object SmartAiEngine {
         }
     }
 
-    private fun callGemini(context: Context, apiKey: String, prompt: String): String? {
-        val model = ProxyConfig.getGeminiModel(context)
+    private fun invokeModelOnce(apiKey: String, model: String, prompt: String): Pair<Int, String?> {
         return try {
             val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -505,15 +606,37 @@ object SmartAiEngine {
                 JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
             )
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-            if (conn.responseCode !in 200..299) return null
+            val code = conn.responseCode
+            if (code !in 200..299) return code to null
             val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
-            JSONObject(responseText)
+            val text = JSONObject(responseText)
                 .getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts")
                 .getJSONObject(0).getString("text").trim()
+            code to text
         } catch (_: Exception) {
-            null
+            -1 to null
         }
+    }
+
+    private fun callGemini(context: Context, apiKey: String, prompt: String): String? {
+        val currentModel = ProxyConfig.getGeminiModel(context)
+        val (code, text) = invokeModelOnce(apiKey, currentModel, prompt)
+        if (text != null) return text
+
+        // Auto-recover if the saved model was deprecated (404) or unavailable
+        if (code == 404) {
+            val (discovered, _) = discoverAvailableModels(apiKey)
+            val alt = discovered.firstOrNull { it != currentModel }
+            if (alt != null) {
+                val (_, retryText) = invokeModelOnce(apiKey, alt, prompt)
+                if (retryText != null) {
+                    ProxyConfig.setGeminiModel(context, alt)
+                    return retryText
+                }
+            }
+        }
+        return null
     }
 
     private fun extractRootDomain(host: String): String {

@@ -11,12 +11,25 @@ android {
         applicationId = "com.smart.proxy"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 8
+        versionName = "1.5.2"
+    }
+
+    signingConfigs {
+        create("smartproxy") {
+            storeFile = file("smartproxy.keystore")
+            storePassword = "smartproxy_store_pass"
+            keyAlias = "smartproxy_key"
+            keyPassword = "smartproxy_store_pass"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("smartproxy")
+        }
         release {
+            signingConfig = signingConfigs.getByName("smartproxy")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
