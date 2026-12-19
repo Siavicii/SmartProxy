@@ -26,7 +26,7 @@ class ProxyTileService : TileService() {
     private fun updateTileState() {
         val tile = qsTile ?: return
         tile.state = if (ProxyService.isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "Smart Proxy"
+        tile.label = "SmartProxy"
         tile.updateTile()
     }
 }

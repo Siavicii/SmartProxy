@@ -2,6 +2,7 @@ package com.smart.proxy
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -11,6 +12,7 @@ object ProxyConfig {
     private const val PREFS_NAME = "smart_proxy_prefs"
     private const val KEY_PORT = "port"
     private const val KEY_KILL_SWITCH = "kill_switch"
+    private const val KEY_DIRECT_SOCKET = "direct_socket_bypass"
     private const val KEY_AUTH_ENABLED = "auth_enabled"
     private const val KEY_USERNAME = "username"
     private const val KEY_PASSWORD = "password"
@@ -21,6 +23,12 @@ object ProxyConfig {
     private const val KEY_PROXY_DOMAINS = "proxy_domains"
     private const val KEY_NL_RULE = "nl_rule_text"
 
+    private val defaultDirectDomains = setOf(
+        ".ir", ".local", ".lan", ".intranet",
+        ".shaparak.ir", ".gov.ir", ".org.ir", ".ac.ir", ".co.ir",
+        ".digikala.com", ".snapp.ir", ".divar.ir", ".aparat.com", ".torob.com"
+    )
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -28,6 +36,9 @@ object ProxyConfig {
 
     fun isKillSwitchEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_KILL_SWITCH, true)
+
+    fun isDirectSocketBypassEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DIRECT_SOCKET, true)
 
     fun isAuthEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTH_ENABLED, false)
@@ -53,7 +64,7 @@ object ProxyConfig {
 
     fun getDirectDomains(context: Context): MutableSet<String> {
         val stored = prefs(context).getStringSet(KEY_DIRECT_DOMAINS, null)
-        return if (stored != null) HashSet(stored) else hashSetOf(".ir", ".local")
+        return if (stored != null) HashSet(stored) else HashSet(defaultDirectDomains)
     }
 
     fun saveDirectDomains(context: Context, domains: Set<String>) {
@@ -89,6 +100,7 @@ object ProxyConfig {
         context: Context,
         port: Int,
         killSwitch: Boolean,
+        directSocketBypass: Boolean,
         authEnabled: Boolean,
         username: String,
         password: String,
@@ -98,6 +110,7 @@ object ProxyConfig {
         prefs(context).edit()
             .putInt(KEY_PORT, port.coerceIn(1024, 65535))
             .putBoolean(KEY_KILL_SWITCH, killSwitch)
+            .putBoolean(KEY_DIRECT_SOCKET, directSocketBypass)
             .putBoolean(KEY_AUTH_ENABLED, authEnabled)
             .putString(KEY_USERNAME, username)
             .putString(KEY_PASSWORD, password)
@@ -109,8 +122,7 @@ object ProxyConfig {
     fun isVpnActive(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
-        val networks = cm.allNetworks
-        for (network in networks) {
+        for (network in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(network) ?: continue
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
                 return true
@@ -119,20 +131,37 @@ object ProxyConfig {
         return false
     }
 
+    fun getUnderlyingDirectNetwork(context: Context): Network? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        var cellularFallback: Network? = null
+        for (network in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(network) ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            ) {
+                return network
+            }
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                cellularFallback = network
+            }
+        }
+        return cellularFallback
+    }
+
     fun getLocalHotspotIp(): String? {
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
             var fallbackIp: String? = null
-
             while (interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
-
                 val name = iface.name.lowercase(Locale.US)
                 if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("rmnet")) {
                     continue
                 }
-
                 val addresses = iface.inetAddresses
                 while (addresses.hasMoreElements()) {
                     val addr = addresses.nextElement()
@@ -141,7 +170,7 @@ object ProxyConfig {
                         if (name.contains("ap") || name.contains("swlan") || name.contains("softap")) {
                             return ip
                         }
-                        if (ip.startsWith("192.168.")) {
+                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
                             fallbackIp = ip
                         }
                     }
@@ -154,6 +183,7 @@ object ProxyConfig {
     }
 
     fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
         val kb = bytes / 1024.0
         val mb = kb / 1024.0
         val gb = mb / 1024.0

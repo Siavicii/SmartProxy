@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SmartProxy</string>
+    <string name="btn_connect">Connect</string>
+    <string name="btn_disconnect">Disconnect</string>
+    <string name="location_offline_title">Ready to Share</string>
+    <string name="location_offline_sub">Tap Connect or copy proxy address</string>
+    <string name="location_detecting">Detecting exit country...</string>
+    <string name="label_download">↓ DOWNLOAD</string>
+    <string name="label_upload">↑ UPLOAD</string>
+    <string name="this_session">%1$s this session</string>
+    <string name="copy_proxy">Copy IP:Port</string>
+    <string name="copy_pac">Copy PAC URL</string>
+    <string name="copied_msg">Copied: %1$s</string>
+    <string name="hotspot_missing">Connect to Wi-Fi or turn on Hotspot</string>
+
+    <string name="tab_rules_title">Smart Routing &amp; Direct Bypass</string>
+    <string name="direct_bypass_hint">Add Iranian / office domain or IP (e.g. oa.company.ir or 172.20.1.5)</string>
+    <string name="btn_add_direct">Add to Direct Bypass</string>
+    <string name="nl_rule_title">Natural Language Rules</string>
+    <string name="nl_rule_hint">e.g. Banks, office automation and .ir direct; YouTube and AI via proxy; stop at 23</string>
+    <string name="btn_apply_nl">Apply Smart Rule</string>
+    <string name="btn_reset_rules">Reset Rules &amp; Learning</string>
+    <string name="active_direct_label">Direct Bypass List (skips VPN):</string>
+    <string name="active_proxy_label">Proxy-Only List:</string>
+
+    <string name="tab_security_title">Security &amp; AI Network Doctor</string>
+    <string name="switch_kill_switch">Smart Kill Switch (block if VPN drops)</string>
+    <string name="switch_direct_socket">Bypass VPN Socket for Direct Rules (Android)</string>
+    <string name="switch_auth">Require Username &amp; Password</string>
+    <string name="hint_username">Username</string>
+    <string name="hint_password">Password</string>
+    <string name="btn_run_doctor">Run AI Network Doctor</string>
+    <string name="doctor_idle">Tap above to diagnose VPN, Hotspot, Direct Bypass &amp; errors.</string>
+    <string name="anomaly_normal">Traffic pattern: Normal ✓</string>
+
+    <string name="tab_settings_title">Settings</string>
+    <string name="label_language">App Language</string>
+    <string name="lang_en">English</string>
+    <string name="lang_fa">فارسی (Persian)</string>
+    <string name="label_port">Proxy Port</string>
+    <string name="label_anomaly_kb">Anomaly Alert Threshold (KB/s)</string>
+    <string name="label_gemini_key">Gemini API Key (Optional - works offline too)</string>
+    <string name="btn_save_settings">Save Settings</string>
+    <string name="settings_saved">Settings saved</string>
+    <string name="info_dialog_title">How to Bypass Iranian &amp; Office Sites</string>
+    <string name="info_dialog_body">1. Turn on Allow LAN Traffic in Windscribe.\n2. On Windows/Phone, use the PAC URL (http://IP:Port/proxy.pac) in Automatic Proxy Setup so .ir, banks, and office automation bypass the VPN completely.\n3. Even with Manual Proxy, SmartProxy tries to route Direct Bypass domains over your non-VPN Wi-Fi/Mobile socket automatically.</string>
+</resources>

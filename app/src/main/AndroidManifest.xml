@@ -10,9 +10,11 @@
 
     <application
         android:allowBackup="true"
-        android:label="Smart Proxy"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="SmartProxy"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+        android:theme="@style/Theme.SmartProxy">
 
         <activity
             android:name=".MainActivity"
@@ -32,8 +34,8 @@
         <service
             android:name=".ProxyTileService"
             android:exported="true"
-            android:icon="@android:drawable/ic_menu_share"
-            android:label="Smart Proxy"
+            android:icon="@drawable/ic_smart_proxy_tile"
+            android:label="SmartProxy"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

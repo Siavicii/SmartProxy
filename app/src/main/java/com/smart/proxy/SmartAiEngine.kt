@@ -34,7 +34,7 @@ object SmartAiEngine {
 
     data class AnomalyState(
         val isAnomalous: Boolean,
-        val level: Int, // 0=normal, 1=warning, 2=critical
+        val level: Int,
         val message: String
     )
 
@@ -51,11 +51,15 @@ object SmartAiEngine {
     private val speedWindow = ArrayDeque<Long>()
 
     @Volatile
-    var currentAnomaly: AnomalyState = AnomalyState(false, 0, "الگوی ترافیک: عادی ✓")
+    var currentAnomaly: AnomalyState = AnomalyState(false, 0, "Traffic pattern: Normal ✓")
 
     private val bankDomains = listOf(
         ".shaparak.ir", ".bmi.ir", ".bankmellat.ir", ".tejaratbank.ir",
-        ".bsi.ir", ".bpi.ir", ".samanbank.ir", ".blu.bank", ".sep.ir"
+        ".bsi.ir", ".bpi.ir", ".samanbank.ir", ".blu.bank", ".sep.ir", ".pec.ir"
+    )
+    private val iranianAndOfficeDomains = listOf(
+        ".ir", ".gov.ir", ".org.ir", ".ac.ir", ".co.ir", ".local", ".lan", ".intranet",
+        ".digikala.com", ".snapp.ir", ".divar.ir", ".aparat.com", ".varzesh3.com", ".my.gov.ir"
     )
     private val aiDomains = listOf(
         ".openai.com", ".chatgpt.com", ".claude.ai", ".anthropic.com",
@@ -66,7 +70,62 @@ object SmartAiEngine {
         ".cdninstagram.com", ".t.me", ".telegram.org", ".x.com", ".twitter.com"
     )
 
-    // 1. Auto-PAC / Self-Learning Routing
+    fun shouldBypassVpn(context: Context, rawHost: String): Boolean {
+        val host = rawHost.substringBefore(":").lowercase(Locale.US).trim()
+        if (host.isEmpty()) return false
+        if (!host.contains(".")) return true
+        if (isPrivateIp(host)) return true
+
+        val directRules = ProxyConfig.getDirectDomains(context)
+        for (rule in directRules) {
+            val clean = rule.lowercase(Locale.US).trim()
+            if (clean.isEmpty()) continue
+            if (clean.startsWith(".")) {
+                val bare = clean.removePrefix(".")
+                if (host == bare || host.endsWith(clean)) return true
+            } else {
+                if (host == clean || host.endsWith(".$clean")) return true
+            }
+        }
+        return false
+    }
+
+    private fun isPrivateIp(host: String): Boolean {
+        val parts = host.split(".")
+        if (parts.size != 4) return false
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        val c = parts[2].toIntOrNull() ?: return false
+        val d = parts[3].toIntOrNull() ?: return false
+        if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+        return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
+    }
+
+    fun addDirectEntry(context: Context, rawEntry: String): String? {
+        val cleaned = normalizeHostOrIp(rawEntry) ?: return null
+        val direct = ProxyConfig.getDirectDomains(context)
+        val proxy = ProxyConfig.getProxyDomains(context)
+        direct.add(cleaned)
+        proxy.remove(cleaned)
+        proxy.remove(cleaned.removePrefix("."))
+        ProxyConfig.saveDirectDomains(context, direct)
+        ProxyConfig.saveProxyDomains(context, proxy)
+        return cleaned
+    }
+
+    fun normalizeHostOrIp(raw: String): String? {
+        var s = raw.trim().lowercase(Locale.US)
+        s = s.removePrefix("https://").removePrefix("http://")
+        s = s.substringBefore("/").substringBefore(":")
+        s = s.removePrefix("www.")
+        if (s.isEmpty()) return null
+        return if (isPrivateIp(s) || Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(s)) {
+            s
+        } else {
+            if (s.startsWith(".")) s else ".$s"
+        }
+    }
+
     fun recordDomainResult(
         context: Context,
         rawHost: String,
@@ -77,37 +136,23 @@ object SmartAiEngine {
     ) {
         val host = extractRootDomain(rawHost)
         if (host.isBlank()) return
-
         val stat = domainStats.getOrPut(host) { DomainStat() }
         if (success) {
             stat.success++
             stat.avgLatencyMs = if (stat.avgLatencyMs == 0L) latencyMs else (stat.avgLatencyMs + latencyMs) / 2
-            if (host.endsWith(".ir") || host.endsWith(".local")) {
-                val direct = ProxyConfig.getDirectDomains(context)
-                if (direct.add(".$host")) {
-                    ProxyConfig.saveDirectDomains(context, direct)
-                }
-            }
         } else {
             stat.failures++
-            if (errorType != null) {
-                recordEvent(errorType, host, errorDetail)
-            }
-            // If a non-local domain fails or times out, auto-learn it for proxy routing
-            if (!host.endsWith(".ir") && stat.failures >= 2) {
+            if (errorType != null) recordEvent(errorType, host, errorDetail)
+            if (!shouldBypassVpn(context, host) && !host.endsWith(".ir") && stat.failures >= 2) {
                 val proxy = ProxyConfig.getProxyDomains(context)
-                if (proxy.add(".$host")) {
-                    ProxyConfig.saveProxyDomains(context, proxy)
-                }
+                if (proxy.add(".$host")) ProxyConfig.saveProxyDomains(context, proxy)
             }
         }
     }
 
     fun recordEvent(type: ErrorType, host: String, detail: String) {
         recentEvents.addFirst(DiagnosticEvent(System.currentTimeMillis(), type, host, detail))
-        while (recentEvents.size > 40) {
-            recentEvents.removeLast()
-        }
+        while (recentEvents.size > 40) recentEvents.removeLast()
     }
 
     fun clearLearning(context: Context) {
@@ -124,28 +169,34 @@ object SmartAiEngine {
             .filter { it.isNotBlank() }
             .joinToString(" ||\n        ") { d ->
                 val clean = d.replace("\"", "")
-                "dnsDomainIs(host, \"$clean\") || host == \"${clean.removePrefix(".")}\""
+                if (Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(clean)) {
+                    "host == \"$clean\""
+                } else {
+                    val bare = clean.removePrefix(".")
+                    "dnsDomainIs(host, \"$clean\") || host == \"$bare\""
+                }
             }
 
         val proxyChecks = proxyDomains
             .filter { it.isNotBlank() }
             .joinToString(" ||\n        ") { d ->
                 val clean = d.replace("\"", "")
-                "dnsDomainIs(host, \"$clean\") || host == \"${clean.removePrefix(".")}\""
+                val bare = clean.removePrefix(".")
+                "dnsDomainIs(host, \"$clean\") || host == \"$bare\""
             }
-
-        val proxyBlock = if (proxyChecks.isNotEmpty()) {
-            """
-            if ($proxyChecks) {
-                return "PROXY $ip:$port; DIRECT";
-            }
-            """.trimIndent()
-        } else ""
 
         val directBlock = if (directChecks.isNotEmpty()) {
             """
             if ($directChecks) {
                 return "DIRECT";
+            }
+            """.trimIndent()
+        } else ""
+
+        val proxyBlock = if (proxyChecks.isNotEmpty()) {
+            """
+            if ($proxyChecks) {
+                return "PROXY $ip:$port; DIRECT";
             }
             """.trimIndent()
         } else ""
@@ -156,24 +207,20 @@ object SmartAiEngine {
                     shExpMatch(host, "127.*") ||
                     shExpMatch(host, "10.*") ||
                     shExpMatch(host, "192.168.*") ||
-                    shExpMatch(host, "172.16.*")) {
+                    isInNet(host, "172.16.0.0", "255.240.0.0")) {
                     return "DIRECT";
                 }
-                $proxyBlock
                 $directBlock
+                $proxyBlock
                 return "PROXY $ip:$port; DIRECT";
             }
         """.trimIndent()
     }
 
-    // 2. On-Device Traffic Anomaly Detection
     @Synchronized
     fun updateTrafficSample(context: Context, bytesPerSec: Long, activeConns: Int): AnomalyState {
         val thresholdBytes = ProxyConfig.getAnomalyThresholdKb(context) * 1024L
-
-        if (speedWindow.size >= 20) {
-            speedWindow.removeFirst()
-        }
+        if (speedWindow.size >= 20) speedWindow.removeFirst()
         speedWindow.addLast(bytesPerSec)
 
         val mean = if (speedWindow.isNotEmpty()) speedWindow.average() else 0.0
@@ -184,30 +231,26 @@ object SmartAiEngine {
         val zScore = if (stdDev > 10240.0) (bytesPerSec - mean) / stdDev else 0.0
 
         currentAnomaly = when {
-            activeConns >= 50 -> AnomalyState(
-                true, 2,
-                "هشدار ناهنجاری: تعداد اتصالات غیرعادی ($activeConns اتصال هم‌زمان)"
-            )
+            activeConns >= 50 -> AnomalyState(true, 2, "Anomaly: High concurrent connections ($activeConns)")
             bytesPerSec >= thresholdBytes -> AnomalyState(
                 true, 2,
-                "هشدار مصرف بالا: سرعت ${ProxyConfig.formatBytes(bytesPerSec)}/s (احتمال آپدیت پس‌زمینه یا دانلود سنگین)"
+                "High Bandwidth Alert: ${ProxyConfig.formatBytes(bytesPerSec)}/s"
             )
             speedWindow.size >= 8 && zScore > 2.6 && bytesPerSec > 512 * 1024 -> AnomalyState(
                 true, 1,
-                "جهش ناگهانی ترافیک تشخیص داده شد (${ProxyConfig.formatBytes(bytesPerSec)}/s)"
+                "Traffic Spike Detected: ${ProxyConfig.formatBytes(bytesPerSec)}/s"
             )
-            else -> AnomalyState(false, 0, "الگوی ترافیک: عادی ✓")
+            else -> AnomalyState(false, 0, "Traffic pattern: Normal ✓")
         }
         return currentAnomaly
     }
 
-    // 3. AI Network Doctor (Offline Heuristic + Optional Gemini Cloud Enhancement)
     fun runNetworkDoctor(context: Context): String {
         val vpnActive = ProxyConfig.isVpnActive(context)
+        val directNet = ProxyConfig.getUnderlyingDirectNetwork(context)
         val ip = ProxyConfig.getLocalHotspotIp()
         val running = ProxyService.isRunning
-        val killSwitch = ProxyConfig.isKillSwitchEnabled(context)
-        val auth = ProxyConfig.isAuthEnabled(context)
+        val isFa = Locale.getDefault().language == "fa"
 
         val now = System.currentTimeMillis()
         val recent = recentEvents.filter { now - it.timestamp < 5 * 60 * 1000 }
@@ -217,60 +260,46 @@ object SmartAiEngine {
         val countDns = recent.count { it.type == ErrorType.DNS_ERROR }
 
         val findings = mutableListOf<String>()
-
         if (!running) {
-            findings.add("• سرویس Smart Proxy خاموش است؛ ابتدا دکمه «شروع اشتراک‌گذاری» را بزنید.")
+            findings.add(if (isFa) "• سرویس خاموش است؛ ابتدا دکمه اتصال را بزنید." else "• Service is offline; tap Connect first.")
         }
         if (ip == null) {
-            findings.add("• هات‌اسپات گوشی خاموش یا بدون IP محلی است؛ Mobile Hotspot را روشن کنید.")
+            findings.add(if (isFa) "• شبکه محلی (وای‌فای یا هات‌اسپات) یافت نشد." else "• No local Wi-Fi/Hotspot IP found.")
         }
         if (!vpnActive) {
-            findings.add("• اتصال VPN (Windscribe) شناسایی نشد؛ اگر Kill Switch روشن باشد ترافیک دستگاه دوم مسدود می‌شود.")
+            findings.add(if (isFa) "• تونل VPN (Windscribe) شناسایی نشد." else "• Active VPN tunnel not detected.")
+        }
+        if (directNet == null) {
+            findings.add(if (isFa) "• سوکت غیر-VPN یافت نشد؛ برای سایت‌های داخلی حتماً لینک PAC را در ویندوز ست کنید." else "• No non-VPN underlying network found; use PAC URL on Windows for local/office sites.")
         }
         if (count503 > 0) {
-            findings.add("• $count503 درخواست توسط Kill Switch متوقف شد چون VPN در لحظه درخواست قطع بود.")
+            findings.add(if (isFa) "• $count503 درخواست توسط Kill Switch متوقف شد." else "• $count503 requests blocked by Kill Switch (VPN dropped).")
         }
         if (count407 > 0) {
-            findings.add("• $count407 خطای احراز هویت (407) ثبت شد؛ نام کاربری یا رمز عبور پروکسی در دستگاه دوم اشتباه است.")
+            findings.add(if (isFa) "• $count407 خطای نام کاربری/رمز (407) ثبت شد." else "• $count407 Proxy Auth (407) errors recorded.")
         }
-        if (countDns > 0) {
-            findings.add("• $countDns خطای DNS ثبت شد؛ اتصال اینترنت سیم‌کارت یا سرور Windscribe را تغییر دهید.")
+        if (countDns > 0 || countTimeout > 2) {
+            findings.add(if (isFa) "• خطای DNS/تایم‌اوت ($countDns/$countTimeout): سرور VPN یا گزینه Allow LAN را بررسی کنید." else "• DNS/Timeout errors ($countDns/$countTimeout): check VPN server or Allow LAN.")
         }
-        if (countTimeout > 2) {
-            findings.add("• $countTimeout خطای تایم‌اوت ثبت شد؛ سرور Windscribe کند است یا Allow LAN traffic را در Windscribe بررسی کنید.")
-        }
-
         if (findings.isEmpty()) {
-            findings.add("• همه لایه‌ها سالم هستند (VPN متصل، IP محلی $ip، خطای بحرانی ثبت نشده).")
-            if (ProxyService.totalBytes.get() == 0L && running) {
-                findings.add("• نکته: هنوز ترافیکی از دستگاه دوم دریافت نشده؛ مطمئن شوید روی دستگاه دوم IP و پورت ${ProxyConfig.getPort(context)} یا لینک PAC ست شده و Allow LAN در Windscribe روشن است.")
-            }
+            val geo = GeoIpDetector.lastDetected
+            val loc = if (geo != null) "${geo.flag} ${geo.country} (${geo.ip})" else "---"
+            findings.add(
+                if (isFa) "• همه لایه‌ها سالم هستند. خروجی فعلی: $loc | سوکت مستقیم سایت‌های داخلی: ${if (directNet != null) "فعال ✓" else "ناموجود"}"
+                else "• All layers healthy. Exit: $loc | Direct Bypass Socket: ${if (directNet != null) "Ready ✓" else "Unavailable"}"
+            )
         }
 
         val offlineReport = findings.joinToString("\n")
         val apiKey = ProxyConfig.getGeminiApiKey(context)
-        if (apiKey.isBlank()) {
-            return offlineReport
-        }
+        if (apiKey.isBlank()) return offlineReport
 
-        val prompt = """
-            You are an Android network diagnostics assistant. Reply concisely in Persian (max 4 short bullet points).
-            State: serviceRunning=$running, vpnActive=$vpnActive, hotspotIp=$ip, killSwitch=$killSwitch, authEnabled=$auth,
-            totalBytes=${ProxyService.totalBytes.get()}, activeConns=${ProxyService.activeConnections.get()},
-            recentErrors(407=$count407, 503=$count503, timeout=$countTimeout, dns=$countDns).
-            Offline diagnosis: $offlineReport
-            Give the clearest root cause and next fix step.
-        """.trimIndent()
-
+        val langInstr = if (isFa) "Persian" else "English"
+        val prompt = "You are a concise Android proxy diagnostics assistant. Reply in $langInstr (max 3 short bullets). Diagnosis: $offlineReport"
         val cloudReply = callGemini(apiKey, prompt)
-        return if (!cloudReply.isNullOrBlank()) {
-            "$cloudReply\n\n--- بررسی محلی ---\n$offlineReport"
-        } else {
-            offlineReport
-        }
+        return if (!cloudReply.isNullOrBlank()) "$cloudReply\n\n---\n$offlineReport" else offlineReport
     }
 
-    // 4. Natural Language Rules Parser (Offline NLP + Optional Gemini)
     fun parseAndApplyNaturalLanguageRule(context: Context, input: String): ParsedRuleResult {
         val text = input.trim()
         ProxyConfig.setLastNlRule(context, text)
@@ -280,7 +309,6 @@ object SmartAiEngine {
             val cloudResult = parseRuleWithGemini(context, apiKey, text)
             if (cloudResult != null) return cloudResult
         }
-
         return parseRuleOffline(context, text)
     }
 
@@ -292,56 +320,78 @@ object SmartAiEngine {
         val addedProxy = mutableListOf<String>()
         var autoStopHour: Int? = null
 
-        // Split clauses by Persian/English punctuation or conjunctions
-        val clauses = text.split("،", ",", "؛", ";", "\n", " و ")
-
+        val clauses = text.split("،", ",", "؛", ";", "\n")
         for (clause in clauses) {
             val isDirectIntent = clause.contains("مستقیم") || clause.contains("بدون پروکسی") ||
-                clause.contains("دایرکت") || clause.contains("direct") || clause.contains("bypass")
+                clause.contains("بدون فیلترشکن") || clause.contains("دایرکت") ||
+                clause.contains("direct") || clause.contains("bypass") || clause.contains("باز بش")
             val isProxyIntent = clause.contains("پروکسی") || clause.contains("فیلترشکن") ||
                 clause.contains("تونل") || clause.contains("proxy") || clause.contains("vpn")
 
             if (clause.contains("بانک") || clause.contains("شاپرک") || clause.contains("bank")) {
-                bankDomains.forEach { if (directSet.add(it)) addedDirect.add(it) }
+                bankDomains.forEach {
+                    if (directSet.add(it)) addedDirect.add(it)
+                    proxySet.remove(it)
+                }
             }
-            if (clause.contains("ایرانی") || clause.contains(".ir") || clause.contains("داخلی")) {
-                if (directSet.add(".ir")) addedDirect.add(".ir")
-            }
-            if (clause.contains("هوش مصنوعی") || clause.contains("چت جی") || clause.contains("chatgpt") ||
-                clause.contains("gemini") || clause.contains("ai")
+            if (clause.contains("ایرانی") || clause.contains("داخلی") || clause.contains("اتوماسیون") ||
+                clause.contains("اداری") || clause.contains("سازمانی") || clause.contains("دولتی") ||
+                clause.contains("office") || clause.contains("iran") || clause.contains(".ir")
             ) {
-                aiDomains.forEach { if (proxySet.add(it)) addedProxy.add(it) }
+                iranianAndOfficeDomains.forEach {
+                    if (directSet.add(it)) addedDirect.add(it)
+                    proxySet.remove(it)
+                }
             }
-            if (clause.contains("یوتیوب") || clause.contains("youtube") ||
-                clause.contains("اینستا") || clause.contains("تلگرام")
-            ) {
-                socialVideoDomains.forEach { if (proxySet.add(it)) addedProxy.add(it) }
+            if (clause.contains("هوش مصنوعی") || clause.contains("chatgpt") || clause.contains("gemini") || clause.contains("ai")) {
+                aiDomains.forEach {
+                    if (proxySet.add(it)) addedProxy.add(it)
+                    directSet.remove(it)
+                }
+            }
+            if (clause.contains("یوتیوب") || clause.contains("youtube") || clause.contains("اینستا") || clause.contains("تلگرام")) {
+                socialVideoDomains.forEach {
+                    if (proxySet.add(it)) addedProxy.add(it)
+                    directSet.remove(it)
+                }
             }
 
-            // Extract explicit domains like example.com or digikala.com
-            val domainRegex = Regex("""([a-z0-9-]+\.[a-z]{2,})""")
+            val ipRegex = Regex("""\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b""")
+            ipRegex.findAll(clause).forEach { m ->
+                val ipVal = m.value
+                if (isDirectIntent || !isProxyIntent) {
+                    if (directSet.add(ipVal)) addedDirect.add(ipVal)
+                    proxySet.remove(ipVal)
+                } else {
+                    if (proxySet.add(ipVal)) addedProxy.add(ipVal)
+                    directSet.remove(ipVal)
+                }
+            }
+
+            val domainRegex = Regex("""([a-z0-9-]+\.[a-z0-9.-]*[a-z]{2,})""")
             domainRegex.findAll(clause).forEach { match ->
                 val dom = "." + match.value.removePrefix("www.")
                 if (isDirectIntent && !isProxyIntent) {
                     if (directSet.add(dom)) addedDirect.add(dom)
+                    proxySet.remove(dom)
                 } else if (isProxyIntent) {
                     if (proxySet.add(dom)) addedProxy.add(dom)
+                    directSet.remove(dom)
+                } else if (dom.endsWith(".ir")) {
+                    if (directSet.add(dom)) addedDirect.add(dom)
+                    proxySet.remove(dom)
                 }
             }
         }
 
-        // Parse auto-stop time e.g. "ساعت 23 خاموش" or "ساعت 12 شب"
-        if (text.contains("خاموش") || text.contains("توقف") || text.contains("بسته") || text.contains("stop")) {
+        if (text.contains("خاموش") || text.contains("توقف") || text.contains("stop")) {
             val hourRegex = Regex("""(?:ساعت|hour|at)\s*(\d{1,2})""")
             val match = hourRegex.find(text)
             if (match != null) {
                 var hr = match.groupValues[1].toIntOrNull()
                 if (hr != null) {
-                    if (hr == 12 && (text.contains("شب") || text.contains("بامداد"))) {
-                        hr = 0
-                    } else if (hr in 1..11 && text.contains("شب")) {
-                        hr += 12
-                    }
+                    if (hr == 12 && (text.contains("شب") || text.contains("بامداد"))) hr = 0
+                    else if (hr in 1..11 && text.contains("شب")) hr += 12
                     if (hr in 0..23) {
                         autoStopHour = hr
                         ProxyConfig.setAutoStopHour(context, hr)
@@ -353,29 +403,24 @@ object SmartAiEngine {
         ProxyConfig.saveDirectDomains(context, directSet)
         ProxyConfig.saveProxyDomains(context, proxySet)
 
-        val summaryParts = mutableListOf<String>()
-        if (addedDirect.isNotEmpty()) summaryParts.add("${addedDirect.size} دامنه مستقیم اضافه شد")
-        if (addedProxy.isNotEmpty()) summaryParts.add("${addedProxy.size} دامنه پروکسی اضافه شد")
-        if (autoStopHour != null) summaryParts.add("خاموشی خودکار روی ساعت $autoStopHour:00 تنظیم شد")
-        if (summaryParts.isEmpty()) summaryParts.add("قوانین به‌روزرسانی شد (کل: ${directSet.size} مستقیم، ${proxySet.size} پروکسی)")
+        val isFa = Locale.getDefault().language == "fa"
+        val summary = if (isFa) {
+            "اعمال شد ✓ (${directSet.size} مستقیم | ${proxySet.size} پروکسی)" +
+                if (autoStopHour != null) " | خاموشی $autoStopHour:00" else ""
+        } else {
+            "Applied ✓ (${directSet.size} direct | ${proxySet.size} proxy)" +
+                if (autoStopHour != null) " | auto-stop $autoStopHour:00" else ""
+        }
 
-        return ParsedRuleResult(
-            addedDirect = addedDirect,
-            addedProxy = addedProxy,
-            autoStopHour = autoStopHour,
-            summary = summaryParts.joinToString(" | "),
-            usedCloudAi = false
-        )
+        return ParsedRuleResult(addedDirect, addedProxy, autoStopHour, summary, false)
     }
 
     private fun parseRuleWithGemini(context: Context, apiKey: String, text: String): ParsedRuleResult? {
         val prompt = """
-            Convert this user proxy rule into strict JSON ONLY (no markdown, no explanation):
+            Convert this proxy rule into strict JSON ONLY:
             {"direct_domains":[".ir"], "proxy_domains":[".youtube.com"], "auto_stop_hour": -1}
-            Rules: use leading dot for domains; auto_stop_hour is 0-23 or -1 if not mentioned.
             User input: $text
         """.trimIndent()
-
         val raw = callGemini(apiKey, prompt) ?: return null
         return try {
             val start = raw.indexOf('{')
@@ -390,20 +435,16 @@ object SmartAiEngine {
 
             val dArr = json.optJSONArray("direct_domains") ?: JSONArray()
             for (i in 0 until dArr.length()) {
-                val d = dArr.optString(i).trim()
-                if (d.isNotEmpty() && directSet.add(if (d.startsWith(".")) d else ".$d")) {
-                    addedDirect.add(d)
-                }
+                val clean = normalizeHostOrIp(dArr.optString(i)) ?: continue
+                if (directSet.add(clean)) addedDirect.add(clean)
+                proxySet.remove(clean)
             }
-
             val pArr = json.optJSONArray("proxy_domains") ?: JSONArray()
             for (i in 0 until pArr.length()) {
-                val p = pArr.optString(i).trim()
-                if (p.isNotEmpty() && proxySet.add(if (p.startsWith(".")) p else ".$p")) {
-                    addedProxy.add(p)
-                }
+                val clean = normalizeHostOrIp(pArr.optString(i)) ?: continue
+                if (proxySet.add(clean)) addedProxy.add(clean)
+                directSet.remove(clean)
             }
-
             val stopHour = json.optInt("auto_stop_hour", -1)
             val appliedHour = if (stopHour in 0..23) {
                 ProxyConfig.setAutoStopHour(context, stopHour)
@@ -414,12 +455,9 @@ object SmartAiEngine {
             ProxyConfig.saveProxyDomains(context, proxySet)
 
             ParsedRuleResult(
-                addedDirect = addedDirect,
-                addedProxy = addedProxy,
-                autoStopHour = appliedHour,
-                summary = "اعمال با Gemini AI: ${addedDirect.size} مستقیم، ${addedProxy.size} پروکسی" +
-                    (if (appliedHour != null) " | خاموشی ساعت $appliedHour:00" else ""),
-                usedCloudAi = true
+                addedDirect, addedProxy, appliedHour,
+                "Gemini AI ✓ (${directSet.size} direct | ${proxySet.size} proxy)",
+                true
             )
         } catch (_: Exception) {
             null
@@ -436,29 +474,17 @@ object SmartAiEngine {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             }
-
             val body = JSONObject().put(
                 "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", prompt))
-                    )
-                )
+                JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
             )
-
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
             if (conn.responseCode !in 200..299) return null
-
             val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
-            val json = JSONObject(responseText)
-            json.getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
-                .trim()
+            JSONObject(responseText)
+                .getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts")
+                .getJSONObject(0).getString("text").trim()
         } catch (_: Exception) {
             null
         }
