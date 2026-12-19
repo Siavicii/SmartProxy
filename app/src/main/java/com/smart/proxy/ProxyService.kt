@@ -543,9 +543,7 @@ class ProxyService : Service() {
                 echo Proxy disabled.
             )
             pause
-        """.trimIndent().replace("
-", "
-")
+        """.trimIndent().replace("\n", "\r\n")
         val bytes = bat.toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"SmartProxy-Windows-Setup.bat\"\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
         clientOut.write(headers.toByteArray(Charsets.ISO_8859_1))
