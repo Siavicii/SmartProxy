@@ -46,6 +46,14 @@ object SmartAiEngine {
         val usedCloudAi: Boolean
     )
 
+    data class AiConnectionTestResult(
+        val success: Boolean,
+        val modelName: String,
+        val latencyMs: Long,
+        val message: String
+    )
+
+    private val candidateModels = listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
     private val domainStats = ConcurrentHashMap<String, DomainStat>()
     private val recentEvents = ConcurrentLinkedDeque<DiagnosticEvent>()
     private val speedWindow = ArrayDeque<Long>()
@@ -69,6 +77,60 @@ object SmartAiEngine {
         ".youtube.com", ".googlevideo.com", ".youtu.be", ".instagram.com",
         ".cdninstagram.com", ".t.me", ".telegram.org", ".x.com", ".twitter.com"
     )
+
+    fun testGeminiConnection(context: Context, apiKey: String): AiConnectionTestResult {
+        val key = apiKey.trim()
+        val isFa = Locale.getDefault().language == "fa"
+        if (key.isEmpty()) {
+            return AiConnectionTestResult(false, "", 0, if (isFa) "کلید API وارد نشده است." else "API key is empty.")
+        }
+
+        var lastError = ""
+        for (model in candidateModels) {
+            val start = System.currentTimeMillis()
+            try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+                val body = JSONObject().put(
+                    "contents",
+                    JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Reply with OK only."))))
+                )
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+                val code = conn.responseCode
+                val latency = System.currentTimeMillis() - start
+
+                if (code in 200..299) {
+                    val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+                    val json = JSONObject(responseText)
+                    val reportedModel = json.optString("modelVersion", model).ifBlank { model }
+                    ProxyConfig.setGeminiModel(context, model)
+                    val msg = if (isFa) {
+                        "اتصال موفق ✓\nمدل فعال: $reportedModel\nپینگ: ${latency}ms"
+                    } else {
+                        "Connected ✓\nActive Model: $reportedModel\nLatency: ${latency}ms"
+                    }
+                    return AiConnectionTestResult(true, reportedModel, latency, msg)
+                } else {
+                    val errBody = try { BufferedReader(InputStreamReader(conn.errorStream, Charsets.UTF_8)).use { it.readText() } } catch (_: Exception) { "" }
+                    val apiMsg = try { JSONObject(errBody).optJSONObject("error")?.optString("message") ?: "" } catch (_: Exception) { "" }
+                    lastError = "HTTP $code${if (apiMsg.isNotEmpty()) ": $apiMsg" else ""}"
+                    if (code == 400 || code == 401 || code == 403) break
+                }
+            } catch (e: Exception) {
+                lastError = e.message ?: "Network error"
+                break
+            }
+        }
+
+        val failMsg = if (isFa) "اتصال ناموفق ✗\n$lastError" else "Connection Failed ✗\n$lastError"
+        return AiConnectionTestResult(false, "", 0, failMsg)
+    }
 
     fun shouldBypassVpn(context: Context, rawHost: String): Boolean {
         val host = rawHost.substringBefore(":").lowercase(Locale.US).trim()
@@ -224,22 +286,14 @@ object SmartAiEngine {
         speedWindow.addLast(bytesPerSec)
 
         val mean = if (speedWindow.isNotEmpty()) speedWindow.average() else 0.0
-        val variance = if (speedWindow.size > 3) {
-            speedWindow.map { (it - mean) * (it - mean) }.average()
-        } else 0.0
+        val variance = if (speedWindow.size > 3) speedWindow.map { (it - mean) * (it - mean) }.average() else 0.0
         val stdDev = sqrt(variance)
         val zScore = if (stdDev > 10240.0) (bytesPerSec - mean) / stdDev else 0.0
 
         currentAnomaly = when {
             activeConns >= 50 -> AnomalyState(true, 2, "Anomaly: High concurrent connections ($activeConns)")
-            bytesPerSec >= thresholdBytes -> AnomalyState(
-                true, 2,
-                "High Bandwidth Alert: ${ProxyConfig.formatBytes(bytesPerSec)}/s"
-            )
-            speedWindow.size >= 8 && zScore > 2.6 && bytesPerSec > 512 * 1024 -> AnomalyState(
-                true, 1,
-                "Traffic Spike Detected: ${ProxyConfig.formatBytes(bytesPerSec)}/s"
-            )
+            bytesPerSec >= thresholdBytes -> AnomalyState(true, 2, "High Bandwidth Alert: ${ProxyConfig.formatBytes(bytesPerSec)}/s")
+            speedWindow.size >= 8 && zScore > 2.6 && bytesPerSec > 512 * 1024 -> AnomalyState(true, 1, "Traffic Spike Detected: ${ProxyConfig.formatBytes(bytesPerSec)}/s")
             else -> AnomalyState(false, 0, "Traffic pattern: Normal ✓")
         }
         return currentAnomaly
@@ -260,33 +314,21 @@ object SmartAiEngine {
         val countDns = recent.count { it.type == ErrorType.DNS_ERROR }
 
         val findings = mutableListOf<String>()
-        if (!running) {
-            findings.add(if (isFa) "• سرویس خاموش است؛ ابتدا دکمه اتصال را بزنید." else "• Service is offline; tap Connect first.")
-        }
-        if (ip == null) {
-            findings.add(if (isFa) "• شبکه محلی (وای‌فای یا هات‌اسپات) یافت نشد." else "• No local Wi-Fi/Hotspot IP found.")
-        }
-        if (!vpnActive) {
-            findings.add(if (isFa) "• تونل VPN (Windscribe) شناسایی نشد." else "• Active VPN tunnel not detected.")
-        }
-        if (directNet == null) {
-            findings.add(if (isFa) "• سوکت غیر-VPN یافت نشد؛ برای سایت‌های داخلی حتماً لینک PAC را در ویندوز ست کنید." else "• No non-VPN underlying network found; use PAC URL on Windows for local/office sites.")
-        }
-        if (count503 > 0) {
-            findings.add(if (isFa) "• $count503 درخواست توسط Kill Switch متوقف شد." else "• $count503 requests blocked by Kill Switch (VPN dropped).")
-        }
-        if (count407 > 0) {
-            findings.add(if (isFa) "• $count407 خطای نام کاربری/رمز (407) ثبت شد." else "• $count407 Proxy Auth (407) errors recorded.")
-        }
+        if (!running) findings.add(if (isFa) "• سرویس خاموش است؛ ابتدا دکمه اتصال را بزنید." else "• Service is offline; tap Connect first.")
+        if (ip == null) findings.add(if (isFa) "• شبکه محلی (وای‌فای یا هات‌اسپات) یافت نشد." else "• No local Wi-Fi/Hotspot IP found.")
+        if (!vpnActive) findings.add(if (isFa) "• هیچ تونل VPN فعالی روی گوشی شناسایی نشد." else "• No active VPN tunnel detected on this device.")
+        if (directNet == null) findings.add(if (isFa) "• سوکت غیر-VPN یافت نشد؛ برای سایت‌های داخلی حتماً لینک PAC را در ویندوز ست کنید." else "• No non-VPN underlying network found; use PAC URL on Windows for local/office sites.")
+        if (count503 > 0) findings.add(if (isFa) "• $count503 درخواست توسط Kill Switch متوقف شد." else "• $count503 requests blocked by Kill Switch (VPN dropped).")
+        if (count407 > 0) findings.add(if (isFa) "• $count407 خطای نام کاربری/رمز (407) ثبت شد." else "• $count407 Proxy Auth (407) errors recorded.")
         if (countDns > 0 || countTimeout > 2) {
-            findings.add(if (isFa) "• خطای DNS/تایم‌اوت ($countDns/$countTimeout): سرور VPN یا گزینه Allow LAN را بررسی کنید." else "• DNS/Timeout errors ($countDns/$countTimeout): check VPN server or Allow LAN.")
+            findings.add(if (isFa) "• خطای DNS/تایم‌اوت ($countDns/$countTimeout): سرور VPN یا گزینه Allow LAN را در اپ VPN بررسی کنید." else "• DNS/Timeout errors ($countDns/$countTimeout): check your VPN server or Allow LAN setting.")
         }
         if (findings.isEmpty()) {
             val geo = GeoIpDetector.lastDetected
             val loc = if (geo != null) "${geo.flag} ${geo.country} (${geo.ip})" else "---"
             findings.add(
-                if (isFa) "• همه لایه‌ها سالم هستند. خروجی فعلی: $loc | سوکت مستقیم سایت‌های داخلی: ${if (directNet != null) "فعال ✓" else "ناموجود"}"
-                else "• All layers healthy. Exit: $loc | Direct Bypass Socket: ${if (directNet != null) "Ready ✓" else "Unavailable"}"
+                if (isFa) "• همه لایه‌ها سالم هستند. خروجی فعلی: $loc | پورت HTTP: ${ProxyConfig.getPort(context)} | پورت SOCKS5: ${ProxyConfig.getSocksPort(context)}"
+                else "• All layers healthy. Exit: $loc | HTTP: ${ProxyConfig.getPort(context)} | SOCKS5: ${ProxyConfig.getSocksPort(context)}"
             )
         }
 
@@ -296,7 +338,7 @@ object SmartAiEngine {
 
         val langInstr = if (isFa) "Persian" else "English"
         val prompt = "You are a concise Android proxy diagnostics assistant. Reply in $langInstr (max 3 short bullets). Diagnosis: $offlineReport"
-        val cloudReply = callGemini(apiKey, prompt)
+        val cloudReply = callGemini(context, apiKey, prompt)
         return if (!cloudReply.isNullOrBlank()) "$cloudReply\n\n---\n$offlineReport" else offlineReport
     }
 
@@ -329,42 +371,28 @@ object SmartAiEngine {
                 clause.contains("تونل") || clause.contains("proxy") || clause.contains("vpn")
 
             if (clause.contains("بانک") || clause.contains("شاپرک") || clause.contains("bank")) {
-                bankDomains.forEach {
-                    if (directSet.add(it)) addedDirect.add(it)
-                    proxySet.remove(it)
-                }
+                bankDomains.forEach { if (directSet.add(it)) addedDirect.add(it); proxySet.remove(it) }
             }
             if (clause.contains("ایرانی") || clause.contains("داخلی") || clause.contains("اتوماسیون") ||
                 clause.contains("اداری") || clause.contains("سازمانی") || clause.contains("دولتی") ||
                 clause.contains("office") || clause.contains("iran") || clause.contains(".ir")
             ) {
-                iranianAndOfficeDomains.forEach {
-                    if (directSet.add(it)) addedDirect.add(it)
-                    proxySet.remove(it)
-                }
+                iranianAndOfficeDomains.forEach { if (directSet.add(it)) addedDirect.add(it); proxySet.remove(it) }
             }
             if (clause.contains("هوش مصنوعی") || clause.contains("chatgpt") || clause.contains("gemini") || clause.contains("ai")) {
-                aiDomains.forEach {
-                    if (proxySet.add(it)) addedProxy.add(it)
-                    directSet.remove(it)
-                }
+                aiDomains.forEach { if (proxySet.add(it)) addedProxy.add(it); directSet.remove(it) }
             }
             if (clause.contains("یوتیوب") || clause.contains("youtube") || clause.contains("اینستا") || clause.contains("تلگرام")) {
-                socialVideoDomains.forEach {
-                    if (proxySet.add(it)) addedProxy.add(it)
-                    directSet.remove(it)
-                }
+                socialVideoDomains.forEach { if (proxySet.add(it)) addedProxy.add(it); directSet.remove(it) }
             }
 
             val ipRegex = Regex("""\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b""")
             ipRegex.findAll(clause).forEach { m ->
                 val ipVal = m.value
                 if (isDirectIntent || !isProxyIntent) {
-                    if (directSet.add(ipVal)) addedDirect.add(ipVal)
-                    proxySet.remove(ipVal)
+                    if (directSet.add(ipVal)) addedDirect.add(ipVal); proxySet.remove(ipVal)
                 } else {
-                    if (proxySet.add(ipVal)) addedProxy.add(ipVal)
-                    directSet.remove(ipVal)
+                    if (proxySet.add(ipVal)) addedProxy.add(ipVal); directSet.remove(ipVal)
                 }
             }
 
@@ -372,14 +400,11 @@ object SmartAiEngine {
             domainRegex.findAll(clause).forEach { match ->
                 val dom = "." + match.value.removePrefix("www.")
                 if (isDirectIntent && !isProxyIntent) {
-                    if (directSet.add(dom)) addedDirect.add(dom)
-                    proxySet.remove(dom)
+                    if (directSet.add(dom)) addedDirect.add(dom); proxySet.remove(dom)
                 } else if (isProxyIntent) {
-                    if (proxySet.add(dom)) addedProxy.add(dom)
-                    directSet.remove(dom)
+                    if (proxySet.add(dom)) addedProxy.add(dom); directSet.remove(dom)
                 } else if (dom.endsWith(".ir")) {
-                    if (directSet.add(dom)) addedDirect.add(dom)
-                    proxySet.remove(dom)
+                    if (directSet.add(dom)) addedDirect.add(dom); proxySet.remove(dom)
                 }
             }
         }
@@ -421,7 +446,7 @@ object SmartAiEngine {
             {"direct_domains":[".ir"], "proxy_domains":[".youtube.com"], "auto_stop_hour": -1}
             User input: $text
         """.trimIndent()
-        val raw = callGemini(apiKey, prompt) ?: return null
+        val raw = callGemini(context, apiKey, prompt) ?: return null
         return try {
             val start = raw.indexOf('{')
             val end = raw.lastIndexOf('}')
@@ -456,7 +481,7 @@ object SmartAiEngine {
 
             ParsedRuleResult(
                 addedDirect, addedProxy, appliedHour,
-                "Gemini AI ✓ (${directSet.size} direct | ${proxySet.size} proxy)",
+                "Gemini AI (${ProxyConfig.getGeminiModel(context)}) ✓ (${directSet.size} direct | ${proxySet.size} proxy)",
                 true
             )
         } catch (_: Exception) {
@@ -464,9 +489,10 @@ object SmartAiEngine {
         }
     }
 
-    private fun callGemini(apiKey: String, prompt: String): String? {
+    private fun callGemini(context: Context, apiKey: String, prompt: String): String? {
+        val model = ProxyConfig.getGeminiModel(context)
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 10000

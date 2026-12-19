@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="#000000">
 
-    <!-- ZedSecure-Style Top Bar -->
+    <!-- Top Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="64dp"
@@ -58,7 +59,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- TAB 0: HOME (ZedSecure Layout) -->
+        <!-- TAB 0: HOME -->
         <ScrollView
             android:id="@+id/tabHome"
             android:layout_width="match_parent"
@@ -75,9 +76,9 @@
                 <com.smart.proxy.DotMatrixView
                     android:id="@+id/dotMatrixView"
                     android:layout_width="match_parent"
-                    android:layout_height="190dp"
-                    android:layout_marginTop="6dp"
-                    android:layout_marginBottom="16dp" />
+                    android:layout_height="180dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="14dp" />
 
                 <LinearLayout
                     android:id="@+id/layoutStatusTiles"
@@ -86,7 +87,7 @@
                     android:layout_gravity="center_horizontal"
                     android:orientation="horizontal"
                     android:layoutDirection="ltr"
-                    android:layout_marginBottom="20dp" />
+                    android:layout_marginBottom="14dp" />
 
                 <LinearLayout
                     android:id="@+id/rowLocation"
@@ -94,8 +95,8 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:paddingVertical="10dp"
-                    android:layout_marginBottom="16dp">
+                    android:paddingVertical="8dp"
+                    android:layout_marginBottom="12dp">
 
                     <TextView
                         android:id="@+id/tvCountryFlag"
@@ -128,7 +129,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/location_offline_sub"
                             android:textColor="#8E8E93"
-                            android:textSize="13sp"
+                            android:textSize="12sp"
                             android:layout_marginTop="2dp" />
                     </LinearLayout>
 
@@ -143,11 +144,11 @@
                 <LinearLayout
                     android:id="@+id/btnConnectPill"
                     android:layout_width="match_parent"
-                    android:layout_height="58dp"
+                    android:layout_height="56dp"
                     android:background="@drawable/bg_connect_pill"
                     android:orientation="horizontal"
                     android:gravity="center"
-                    android:layout_marginBottom="14dp">
+                    android:layout_marginBottom="12dp">
 
                     <ImageView
                         android:layout_width="20dp"
@@ -165,11 +166,12 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- Quick Copy Row (HTTP/SOCKS5, PAC, Windows Setup) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:layout_marginBottom="14dp">
+                    android:layout_marginBottom="12dp">
 
                     <TextView
                         android:id="@+id/btnCopyProxy"
@@ -179,9 +181,9 @@
                         android:background="@drawable/bg_dark_card"
                         android:text="@string/copy_proxy"
                         android:textColor="#CCCCCC"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         android:gravity="center"
-                        android:layout_marginEnd="6dp" />
+                        android:layout_marginEnd="4dp" />
 
                     <TextView
                         android:id="@+id/btnCopyPac"
@@ -191,15 +193,29 @@
                         android:background="@drawable/bg_dark_card"
                         android:text="@string/copy_pac"
                         android:textColor="#C6FF00"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         android:gravity="center"
-                        android:layout_marginStart="6dp" />
+                        android:layout_marginHorizontal="4dp" />
+
+                    <TextView
+                        android:id="@+id/btnCopySetup"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_dark_card"
+                        android:text="@string/copy_setup"
+                        android:textColor="#64B5F6"
+                        android:textSize="11sp"
+                        android:gravity="center"
+                        android:layout_marginStart="4dp" />
                 </LinearLayout>
 
+                <!-- Download & Upload Cards -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="12dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -207,7 +223,7 @@
                         android:layout_weight="1"
                         android:orientation="vertical"
                         android:background="@drawable/bg_dark_card"
-                        android:padding="16dp"
+                        android:padding="14dp"
                         android:layout_marginEnd="6dp">
 
                         <TextView
@@ -224,10 +240,10 @@
                             android:layout_height="wrap_content"
                             android:text="0 B/s"
                             android:textColor="#FFFFFF"
-                            android:textSize="22sp"
+                            android:textSize="21sp"
                             android:textStyle="bold"
-                            android:layout_marginTop="8dp"
-                            android:layout_marginBottom="16dp" />
+                            android:layout_marginTop="6dp"
+                            android:layout_marginBottom="10dp" />
 
                         <TextView
                             android:id="@+id/tvDownSession"
@@ -235,7 +251,7 @@
                             android:layout_height="wrap_content"
                             android:text="0 B this session"
                             android:textColor="#6E6E73"
-                            android:textSize="12sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -244,7 +260,7 @@
                         android:layout_weight="1"
                         android:orientation="vertical"
                         android:background="@drawable/bg_dark_card"
-                        android:padding="16dp"
+                        android:padding="14dp"
                         android:layout_marginStart="6dp">
 
                         <TextView
@@ -261,10 +277,10 @@
                             android:layout_height="wrap_content"
                             android:text="0 B/s"
                             android:textColor="#FFFFFF"
-                            android:textSize="22sp"
+                            android:textSize="21sp"
                             android:textStyle="bold"
-                            android:layout_marginTop="8dp"
-                            android:layout_marginBottom="16dp" />
+                            android:layout_marginTop="6dp"
+                            android:layout_marginBottom="10dp" />
 
                         <TextView
                             android:id="@+id/tvUpSession"
@@ -272,13 +288,47 @@
                             android:layout_height="wrap_content"
                             android:text="0 B this session"
                             android:textColor="#6E6E73"
-                            android:textSize="12sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <!-- Connected Devices Card with Block/Unblock -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_dark_card"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:id="@+id/tvDevicesHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="CONNECTED DEVICES (0)"
+                        android:textColor="#8E8E93"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutDevicesList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/tvNoDevices"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/no_devices_connected"
+                        android:textColor="#6E6E73"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
             </LinearLayout>
         </ScrollView>
 
-        <!-- TAB 1: RULES & DIRECT BYPASS -->
+        <!-- TAB 1: RULES, CHIPS & LIVE REQUEST LOG -->
         <ScrollView
             android:id="@+id/tabRules"
             android:layout_width="match_parent"
@@ -377,6 +427,59 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
+                <!-- Removable Domain Chips -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_dark_card"
+                    android:padding="16dp"
+                    android:layout_marginBottom="12dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/active_direct_label"
+                        android:textColor="#C6FF00"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="6dp" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupDirect"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="6dp"
+                        app:chipSpacingVertical="4dp"
+                        android:layout_marginBottom="12dp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/active_proxy_label"
+                        android:textColor="#8E8E93"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="6dp" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupProxy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="6dp"
+                        app:chipSpacingVertical="4dp"
+                        android:layout_marginBottom="12dp" />
+
+                    <Button
+                        android:id="@+id/btnResetLearning"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/btn_reset_rules"
+                        android:textColor="#FFFFFF" />
+                </LinearLayout>
+
+                <!-- Live Request Log Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -387,44 +490,25 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/active_direct_label"
-                        android:textColor="#C6FF00"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvDirectList"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="#CCCCCC"
-                        android:textSize="12sp"
-                        android:layout_marginTop="4dp"
-                        android:layout_marginBottom="12dp" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/active_proxy_label"
+                        android:text="@string/live_log_title"
                         android:textColor="#8E8E93"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutLiveLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
 
                     <TextView
-                        android:id="@+id/tvProxyList"
+                        android:id="@+id/tvLiveLogEmpty"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textColor="#9E9E9E"
-                        android:textSize="12sp"
-                        android:layout_marginTop="4dp"
-                        android:layout_marginBottom="12dp" />
-
-                    <Button
-                        android:id="@+id/btnResetLearning"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/btn_reset_rules"
-                        android:textColor="#FFFFFF" />
+                        android:text="@string/live_log_empty"
+                        android:textColor="#6E6E73"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
@@ -546,7 +630,7 @@
             </LinearLayout>
         </ScrollView>
 
-        <!-- TAB 3: SETTINGS & LANGUAGE -->
+        <!-- TAB 3: SETTINGS & AI CONNECTION TEST -->
         <ScrollView
             android:id="@+id/tabSettings"
             android:layout_width="match_parent"
@@ -588,7 +672,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginBottom="16dp">
+                        android:layout_marginBottom="12dp">
 
                         <Button
                             android:id="@+id/btnLangEn"
@@ -611,6 +695,14 @@
                             android:layout_marginStart="6dp" />
                     </LinearLayout>
 
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchAutoBoot"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/switch_auto_boot"
+                        android:textColor="#FFFFFF"
+                        android:layout_marginBottom="12dp" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -621,6 +713,24 @@
 
                     <EditText
                         android:id="@+id/etPort"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_input_dark"
+                        android:padding="10dp"
+                        android:inputType="number"
+                        android:textColor="#FFFFFF"
+                        android:layout_marginBottom="12dp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/label_speed_limit"
+                        android:textColor="#8E8E93"
+                        android:textSize="12sp"
+                        android:layout_marginBottom="4dp" />
+
+                    <EditText
+                        android:id="@+id/etSpeedLimit"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_input_dark"
@@ -665,7 +775,27 @@
                         android:textColor="#FFFFFF"
                         android:textColorHint="#555555"
                         android:inputType="textPassword"
-                        android:layout_marginBottom="16dp" />
+                        android:layout_marginBottom="8dp" />
+
+                    <Button
+                        android:id="@+id/btnTestAi"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/btn_test_ai"
+                        android:textColor="#C6FF00"
+                        android:layout_marginBottom="6dp" />
+
+                    <TextView
+                        android:id="@+id/tvAiTestResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#8E8E93"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        android:background="@drawable/bg_input_dark"
+                        android:padding="10dp"
+                        android:layout_marginBottom="14dp" />
 
                     <Button
                         android:id="@+id/btnSaveSettings"
@@ -679,7 +809,7 @@
         </ScrollView>
     </FrameLayout>
 
-    <!-- ZedSecure-Style Floating Pill Bottom Navigation -->
+    <!-- Floating Pill Bottom Navigation -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="64dp"

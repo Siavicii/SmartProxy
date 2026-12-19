@@ -39,7 +39,7 @@ object GeoIpDetector {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "SmartProxy/1.3")
+                setRequestProperty("User-Agent", "SmartProxy/1.5")
             }
             if (conn.responseCode !in 200..299) return null
             val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
@@ -61,7 +61,7 @@ object GeoIpDetector {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "SmartProxy/1.3")
+                setRequestProperty("User-Agent", "SmartProxy/1.5")
             }
             if (conn.responseCode !in 200..299) return null
             val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }

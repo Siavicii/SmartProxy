@@ -4,25 +4,32 @@
     <string name="btn_connect">اتصال</string>
     <string name="btn_disconnect">قطع اتصال</string>
     <string name="location_offline_title">آماده اشتراک‌گذاری</string>
-    <string name="location_offline_sub">برای شروع دکمه اتصال را بزنید</string>
+    <string name="location_offline_sub">سازگار با همه VPNها (V2Ray، WireGuard، OpenVPN و ...)</string>
     <string name="location_detecting">در حال تشخیص کشور خروجی...</string>
     <string name="label_download">↓ دانلود</string>
     <string name="label_upload">↑ آپلود</string>
     <string name="this_session">%1$s این نشست</string>
-    <string name="copy_proxy">کپی IP:Port</string>
+    <string name="copy_proxy">HTTP و SOCKS5</string>
     <string name="copy_pac">کپی لینک PAC</string>
+    <string name="copy_setup">نصب روی ویندوز</string>
     <string name="copied_msg">کپی شد: %1$s</string>
     <string name="hotspot_missing">به وای‌فای وصل شوید یا هات‌اسپات را روشن کنید</string>
+    <string name="connected_devices_title">دستگاه‌های متصل (%1$d)</string>
+    <string name="no_devices_connected">هنوز دستگاهی متصل نشده؛ آدرس بالا را در ویندوز یا گوشی دوم وارد کنید.</string>
+    <string name="btn_block">مسدود</string>
+    <string name="btn_unblock">آزاد</string>
 
-    <string name="tab_rules_title">مسیریابی هوشمند و عبور مستقیم</string>
+    <string name="tab_rules_title">مسیریابی هوشمند و لاگ زنده</string>
     <string name="direct_bypass_hint">دامنه یا IP سایت داخلی / اتوماسیون اداری (مثلاً oa.company.ir یا 172.20.1.5)</string>
     <string name="btn_add_direct">افزودن به لیست مستقیم (بدون VPN)</string>
     <string name="nl_rule_title">قوانین با زبان طبیعی</string>
     <string name="nl_rule_hint">مثلاً: سایت‌های بانکی، داخلی و اتوماسیون اداری مستقیم؛ یوتیوب با پروکسی؛ ساعت 23 خاموش</string>
     <string name="btn_apply_nl">تحلیل و اعمال قانون هوشمند</string>
     <string name="btn_reset_rules">بازنشانی قوانین و حافظه</string>
-    <string name="active_direct_label">لیست عبور مستقیم (بدون فیلترشکن):</string>
-    <string name="active_proxy_label">لیست اختصاصی پروکسی:</string>
+    <string name="active_direct_label">لیست عبور مستقیم (برای حذف × را بزنید):</string>
+    <string name="active_proxy_label">لیست اختصاصی پروکسی (برای حذف × را بزنید):</string>
+    <string name="live_log_title">لاگ زنده درخواست‌ها (لمس دامنه = افزودن به مستقیم)</string>
+    <string name="live_log_empty">هنوز درخواستی ثبت نشده است.</string>
 
     <string name="tab_security_title">امنیت و عیب‌یاب هوشمند شبکه</string>
     <string name="switch_kill_switch">Kill Switch هوشمند (توقف در صورت قطع VPN)</string>
@@ -31,18 +38,23 @@
     <string name="hint_username">نام کاربری</string>
     <string name="hint_password">رمز عبور</string>
     <string name="btn_run_doctor">اجرای عیب‌یاب هوشمند شبکه</string>
-    <string name="doctor_idle">برای بررسی VPN، هات‌اسپات، سایت‌های داخلی و خطاها کلیک کنید.</string>
+    <string name="doctor_idle">برای بررسی وضعیت VPN فعال، هات‌اسپات، سایت‌های داخلی و خطاها کلیک کنید.</string>
     <string name="anomaly_normal">الگوی ترافیک: عادی ✓</string>
 
     <string name="tab_settings_title">تنظیمات</string>
     <string name="label_language">زبان برنامه</string>
     <string name="lang_en">English</string>
     <string name="lang_fa">فارسی</string>
-    <string name="label_port">پورت پروکسی</string>
+    <string name="switch_auto_boot">شروع خودکار سرویس هنگام روشن شدن گوشی</string>
+    <string name="label_port">پورت پروکسی HTTP (پورت SOCKS5 خودکار +1 می‌شود)</string>
+    <string name="label_speed_limit">محدودیت سرعت هر دستگاه (KB/s، صفر = نامحدود)</string>
     <string name="label_anomaly_kb">آستانه هشدار مصرف غیرعادی (KB/s)</string>
     <string name="label_gemini_key">کلید Gemini API (اختیاری - آفلاین هم کار می‌کند)</string>
+    <string name="btn_test_ai">تست اتصال به هوش مصنوعی</string>
+    <string name="ai_testing">در حال تست اتصال به Gemini API...</string>
+    <string name="ai_test_empty">ابتدا کلید API را وارد کنید.</string>
     <string name="btn_save_settings">ذخیره تنظیمات</string>
     <string name="settings_saved">تنظیمات ذخیره شد</string>
-    <string name="info_dialog_title">راهنمای باز شدن سایت‌های داخلی و اتوماسیون</string>
-    <string name="info_dialog_body">۱. در Windscribe گزینه Allow LAN traffic را روشن کنید.\n۲. روی ویندوز بهتر است لینک PAC (http://IP:Port/proxy.pac) را در بخش Use setup script وارد کنید تا سایت‌های .ir، بانکی و اتوماسیون اداری مستقیم بدون VPN باز شوند.\n۳. حتی در حالت Manual Proxy هم SmartProxy دامنه‌های لیست مستقیم را روی سوکت غیر-VPN گوشی هدایت می‌کند.</string>
+    <string name="info_dialog_title">راهنمای اتصال همه VPNها و ویندوز</string>
+    <string name="info_dialog_body">۱. هر VPN دلخواه (V2Ray، WireGuard، OpenVPN، Windscribe و...) را روی گوشی وصل کنید و در صورت وجود، گزینه Allow LAN را روشن کنید.\n۲. آدرس http://IP:Port/setup را در مرورگر ویندوز باز کنید تا فایل تنظیم یک‌کلیکی (.bat) دانلود شود.\n۳. پروکسی HTTP روی پورت انتخابی (پیش‌فرض 8080) و SOCKS5 خودکار روی پورت بعدی (8081) فعال است.\n۴. در تب قوانین، با لمس هر دامنه در «لاگ زنده» آن را فوری به لیست مستقیم (بدون VPN) اضافه کنید.</string>
 </resources>
