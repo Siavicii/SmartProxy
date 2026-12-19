@@ -54,10 +54,12 @@ object SmartAiEngine {
     )
 
     private val fallbackModels = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3.0-flash",
+        "gemini-3-flash",
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-        "gemini-2.0-flash-lite"
+        "gemini-2.5-flash-lite"
     )
     private val domainStats = ConcurrentHashMap<String, DomainStat>()
     private val recentEvents = ConcurrentLinkedDeque<DiagnosticEvent>()
@@ -87,29 +89,50 @@ object SmartAiEngine {
         return try {
             val stream = conn.errorStream ?: return ""
             val errBody = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-            JSONObject(errBody).optJSONObject("error")?.optString("message") ?: errBody.take(160)
+            JSONObject(errBody).optJSONObject("error")?.optString("message") ?: errBody.take(180)
         } catch (_: Exception) {
             ""
         }
     }
 
-    private fun modelPriority(name: String): Int {
+    /**
+     * Dynamically scores Gemini models so the NEWEST active generation (e.g. 3.5, 3.0, 4.0...)
+     * is ALWAYS prioritized over legacy 2.5 / 2.0 / 1.5 models.
+     */
+    private fun modelRank(name: String): Double {
         val n = name.lowercase(Locale.US)
-        return when {
-            n == "gemini-2.5-flash" -> 0
-            n == "gemini-2.5-flash-lite" -> 1
-            n == "gemini-2.0-flash" -> 2
-            n == "gemini-2.0-flash-lite" -> 3
-            n.contains("flash") && !n.contains("exp") && !n.contains("preview") && !n.contains("1.5") -> 4
-            n.contains("flash") && !n.contains("1.5") -> 5
-            n.contains("pro") && !n.contains("exp") && !n.contains("1.5") -> 6
-            else -> 7
-        }
+        val verMatch = Regex("""gemini-(\d+)(?:\.(\d+))?""").find(n)
+        val major = verMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val minor = verMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+        var score = major * 100.0 + minor * 10.0
+
+        // Prefer fast flash / flash-lite models for proxy rules & diagnostics
+        if (n.contains("flash-lite")) score += 6.0
+        else if (n.contains("flash")) score += 5.0
+        else if (n.contains("pro")) score += 2.0
+
+        // Prefer stable over preview/exp/latest aliases with date suffixes
+        if (n.contains("preview") || n.contains("exp")) score -= 3.0
+        if (Regex("""-\d{3,}$""").containsMatchIn(n)) score -= 1.0
+
+        return score
     }
 
     /**
-     * Queries Gemini ListModels API dynamically so the app always uses currently active models
-     * supported by the user's API key instead of failing on deprecated model IDs.
+     * If Google API returns a deprecation message like "Please update your code to use models/gemini-3.5-flash-lite",
+     * extract that recommended model name automatically.
+     */
+    private fun extractSuggestedModel(errorMessage: String, failedModel: String): String? {
+        val matches = Regex("""models/([a-zA-Z0-9._-]+)""").findAll(errorMessage)
+            .map { it.groupValues[1].trim().trimEnd('.', ',', ';') }
+            .filter { it.isNotEmpty() && !it.equals(failedModel, ignoreCase = true) }
+            .toList()
+        return matches.firstOrNull()
+    }
+
+    /**
+     * Queries Gemini ListModels API dynamically so the app discovers currently active models
+     * supported by the user's API key, sorted newest-generation first.
      */
     private fun discoverAvailableModels(apiKey: String): Pair<List<String>, String?> {
         return try {
@@ -129,7 +152,7 @@ object SmartAiEngine {
             val arr = JSONObject(body).optJSONArray("models") ?: JSONArray()
             val blockedKeywords = listOf(
                 "embedding", "aqa", "imagen", "veo", "tts", "audio",
-                "robotics", "computer-use", "deep-research", "vision"
+                "robotics", "computer-use", "deep-research", "vision", "gemma"
             )
 
             val discovered = mutableListOf<String>()
@@ -152,7 +175,9 @@ object SmartAiEngine {
                 discovered.add(shortName)
             }
 
-            val sorted = discovered.distinct().sortedWith(compareBy({ modelPriority(it) }, { it.length }))
+            val sorted = discovered.distinct().sortedWith(
+                compareByDescending<String> { modelRank(it) }.thenBy { it.length }
+            )
             sorted to null
         } catch (e: Exception) {
             emptyList<String>() to (e.message ?: "Network error")
@@ -166,7 +191,6 @@ object SmartAiEngine {
             return AiConnectionTestResult(false, "", 0, if (isFa) "کلید API وارد نشده است." else "API key is empty.")
         }
 
-        // Step 1: Discover active models via ListModels
         val (discoveredModels, listError) = discoverAvailableModels(key)
         if (discoveredModels.isEmpty() && listError != null) {
             if (listError.startsWith("HTTP 400") || listError.startsWith("HTTP 401") || listError.startsWith("HTTP 403")) {
@@ -175,14 +199,23 @@ object SmartAiEngine {
             }
         }
 
-        val modelsToTry = if (discoveredModels.isNotEmpty()) {
-            discoveredModels.take(5)
-        } else {
-            fallbackModels
+        // Build prioritized queue: newest discovered models first, then newest fallbacks
+        val queue = ArrayDeque<String>()
+        val seen = HashSet<String>()
+        fun enqueue(m: String, toFront: Boolean = false) {
+            val clean = m.trim()
+            if (clean.isEmpty() || !seen.add(clean)) return
+            if (toFront) queue.addFirst(clean) else queue.addLast(clean)
         }
 
+        discoveredModels.take(10).forEach { enqueue(it) }
+        fallbackModels.forEach { enqueue(it) }
+
         val attemptErrors = mutableListOf<String>()
-        for (model in modelsToTry) {
+        var attempts = 0
+        while (queue.isNotEmpty() && attempts < 12) {
+            val model = queue.removeFirst()
+            attempts++
             val start = System.currentTimeMillis()
             try {
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
@@ -215,8 +248,13 @@ object SmartAiEngine {
                     }
                     return AiConnectionTestResult(true, reportedModel, latency, msg)
                 } else {
-                    val apiMsg = extractApiErrorMessage(conn).take(140)
-                    attemptErrors.add("$model -> HTTP $code${if (apiMsg.isNotEmpty()) ": $apiMsg" else ""}")
+                    val apiMsg = extractApiErrorMessage(conn)
+                    // Auto-follow replacement model suggested by the API error text!
+                    val suggested = extractSuggestedModel(apiMsg, model)
+                    if (suggested != null) {
+                        enqueue(suggested, toFront = true)
+                    }
+                    attemptErrors.add("$model -> HTTP $code${if (apiMsg.isNotEmpty()) ": ${apiMsg.take(140)}" else ""}")
                     if (code == 400 || code == 401 || code == 403) break
                 }
             } catch (e: Exception) {
@@ -591,7 +629,7 @@ object SmartAiEngine {
         }
     }
 
-    private fun invokeModelOnce(apiKey: String, model: String, prompt: String): Pair<Int, String?> {
+    private fun invokeModelOnce(apiKey: String, model: String, prompt: String): Triple<Int, String?, String> {
         return try {
             val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -607,29 +645,36 @@ object SmartAiEngine {
             )
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
             val code = conn.responseCode
-            if (code !in 200..299) return code to null
+            if (code !in 200..299) {
+                val errMsg = extractApiErrorMessage(conn)
+                return Triple(code, null, errMsg)
+            }
             val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             val text = JSONObject(responseText)
                 .getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts")
                 .getJSONObject(0).getString("text").trim()
-            code to text
-        } catch (_: Exception) {
-            -1 to null
+            Triple(code, text, "")
+        } catch (e: Exception) {
+            Triple(-1, null, e.message ?: "")
         }
     }
 
     private fun callGemini(context: Context, apiKey: String, prompt: String): String? {
         val currentModel = ProxyConfig.getGeminiModel(context)
-        val (code, text) = invokeModelOnce(apiKey, currentModel, prompt)
+        val (code, text, errMsg) = invokeModelOnce(apiKey, currentModel, prompt)
         if (text != null) return text
 
-        // Auto-recover if the saved model was deprecated (404) or unavailable
+        // Auto-recover if the saved model was deprecated (404): first try suggested model, then ListModels
         if (code == 404) {
+            val candidates = mutableListOf<String>()
+            extractSuggestedModel(errMsg, currentModel)?.let { candidates.add(it) }
             val (discovered, _) = discoverAvailableModels(apiKey)
-            val alt = discovered.firstOrNull { it != currentModel }
-            if (alt != null) {
-                val (_, retryText) = invokeModelOnce(apiKey, alt, prompt)
+            discovered.forEach { if (it != currentModel && !candidates.contains(it)) candidates.add(it) }
+            fallbackModels.forEach { if (it != currentModel && !candidates.contains(it)) candidates.add(it) }
+
+            for (alt in candidates.take(4)) {
+                val (_, retryText, _) = invokeModelOnce(apiKey, alt, prompt)
                 if (retryText != null) {
                     ProxyConfig.setGeminiModel(context, alt)
                     return retryText

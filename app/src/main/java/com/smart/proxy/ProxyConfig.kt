@@ -57,7 +57,7 @@ object ProxyConfig {
 
     fun getGeminiApiKey(context: Context): String = prefs(context).getString(KEY_GEMINI_KEY, "") ?: ""
 
-    fun getGeminiModel(context: Context): String = prefs(context).getString(KEY_GEMINI_MODEL, "gemini-2.5-flash") ?: "gemini-2.5-flash"
+    fun getGeminiModel(context: Context): String = prefs(context).getString(KEY_GEMINI_MODEL, "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite"
 
     fun setGeminiModel(context: Context, model: String) {
         prefs(context).edit().putString(KEY_GEMINI_MODEL, model).apply()
