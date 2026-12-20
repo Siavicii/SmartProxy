@@ -33,7 +33,7 @@
             android:gravity="center"
             android:layout_marginBottom="14dp" />
 
-        <!-- 4 Switchable QR Modes (Easy D-Pad Left/Right on Android TV) -->
+        <!-- 5 Switchable QR Modes (Setup, iOS/Mac, PAC, HTTP, SOCKS5) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -49,48 +49,61 @@
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_setup"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
-                android:layout_marginEnd="3dp" />
+                android:layout_marginEnd="2dp" />
+
+            <TextView
+                android:id="@+id/btnQrTabApple"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1.15"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:text="@string/qr_tab_apple"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:layout_marginHorizontal="2dp" />
 
             <TextView
                 android:id="@+id/btnQrTabPac"
                 android:layout_width="0dp"
                 android:layout_height="38dp"
-                android:layout_weight="1"
+                android:layout_weight="0.9"
                 android:focusable="true"
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_pac"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
-                android:layout_marginHorizontal="3dp" />
+                android:layout_marginHorizontal="2dp" />
 
             <TextView
                 android:id="@+id/btnQrTabHttp"
                 android:layout_width="0dp"
                 android:layout_height="38dp"
-                android:layout_weight="1"
+                android:layout_weight="0.95"
                 android:focusable="true"
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_http"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
-                android:layout_marginHorizontal="3dp" />
+                android:layout_marginHorizontal="2dp" />
 
             <TextView
                 android:id="@+id/btnQrTabSocks"
                 android:layout_width="0dp"
                 android:layout_height="38dp"
-                android:layout_weight="1"
+                android:layout_weight="1.15"
                 android:focusable="true"
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_socks"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
-                android:layout_marginStart="3dp" />
+                android:layout_marginStart="2dp" />
         </LinearLayout>
 
         <!-- High-Contrast White Quiet-Zone Container for Effortless TV-to-Phone Scanning -->
@@ -117,7 +130,7 @@
             android:paddingHorizontal="12dp"
             android:paddingVertical="10dp"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:typeface="monospace"
             android:gravity="center"
             android:textIsSelectable="true"

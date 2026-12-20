@@ -9,21 +9,23 @@
     <string name="btn_connect">اتصال</string>
     <string name="btn_disconnect">قطع اتصال</string>
     <string name="location_offline_title">آماده اشتراک‌گذاری</string>
-    <string name="location_offline_sub">سازگار با همه VPNها (V2Ray، WireGuard، OpenVPN و ...)</string>
+    <string name="location_offline_sub">سازگار با همه VPNها • مجهز به TLS SNI و مسیریاب هوشمند AI نسخه ۲.۰</string>
     <string name="location_detecting">در حال تشخیص کشور خروجی...</string>
     <string name="label_download">↓ دانلود</string>
     <string name="label_upload">↑ آپلود</string>
     <string name="this_session">%1$s این نشست</string>
     <string name="copy_proxy">HTTP و SOCKS5</string>
     <string name="copy_pac">کپی لینک PAC</string>
-    <string name="copy_setup">نصب روی ویندوز</string>
-    <string name="btn_show_qr">نمایش QR Code (اسکن سریع)</string>
+    <string name="copy_setup">نصب ویندوز/آیفون</string>
+    <string name="btn_show_qr">نمایش QR Code (ویندوز / آیفون / اندروید)</string>
     <string name="qr_dialog_title">QR Code اتصال سریع</string>
     <string name="qr_tab_setup">Setup</string>
+    <string name="qr_tab_apple">iOS/Mac</string>
     <string name="qr_tab_pac">PAC</string>
     <string name="qr_tab_http">HTTP</string>
     <string name="qr_tab_socks">SOCKS5</string>
-    <string name="qr_desc_setup">با گوشی اسکن کنید تا صفحه راهنما و فایل نصب ویندوز باز شود</string>
+    <string name="qr_desc_setup">اسکن کنید تا صفحه نصب یک‌کلیکی ویندوز (.bat) و پروفایل اپل باز شود</string>
+    <string name="qr_desc_apple">با دوربین آیفون، آیپد یا مک اسکن کنید تا پروفایل هوشمند PAC یک‌کلیکی نصب شود</string>
     <string name="qr_desc_pac">لینک هوشمند PAC (عبور مستقیم سایت‌های ایرانی و اتوماسیون)</string>
     <string name="qr_desc_http">آدرس پروکسی HTTP برای مرورگرها، گوشی دوم و SmartTube</string>
     <string name="qr_desc_socks">آدرس پروکسی SOCKS5 برای تلگرام، Super Proxy و اپلیکیشن‌ها</string>
@@ -33,16 +35,17 @@
     <string name="copied_msg">کپی شد: %1$s</string>
     <string name="hotspot_missing">به وای‌فای، کابل شبکه یا هات‌اسپات وصل شوید</string>
     <string name="connected_devices_title">دستگاه‌های متصل (%1$d)</string>
-    <string name="no_devices_connected">هنوز دستگاهی متصل نشده؛ آدرس بالا را در ویندوز یا گوشی دوم وارد کنید.</string>
+    <string name="no_devices_connected">هنوز دستگاهی متصل نشده؛ QR Code را اسکن کنید یا آدرس بالا را وارد نمایید.</string>
     <string name="btn_block">مسدود</string>
     <string name="btn_unblock">آزاد</string>
 
-    <string name="tab_rules_title">مسیریابی هوشمند و لاگ زنده</string>
+    <string name="tab_rules_title">فرمان‌های هوشمند AI و لاگ زنده</string>
     <string name="direct_bypass_hint">دامنه یا IP سایت داخلی / اتوماسیون اداری (مثلاً oa.company.ir یا 172.20.1.5)</string>
     <string name="btn_add_direct">افزودن به لیست مستقیم (بدون VPN)</string>
-    <string name="nl_rule_title">قوانین با زبان طبیعی</string>
-    <string name="nl_rule_hint">مثلاً: سایت‌های بانکی، داخلی و اتوماسیون اداری مستقیم؛ یوتیوب با پروکسی؛ ساعت 23 خاموش</string>
-    <string name="btn_apply_nl">تحلیل و اعمال قانون هوشمند</string>
+    <string name="nl_rule_title">کنترل کامل با فرمان طبیعی و هوش مصنوعی</string>
+    <string name="nl_rule_hint">مثلاً: بانک و داخلی مستقیم؛ تحریمی و یوتیوب با پروکسی؛ سرعت 192.168.43.10 روی 500؛ صرفه‌جویی هات‌اسپات روشن؛ ساعت 23 خاموش</string>
+    <string name="btn_apply_nl">تحلیل و اجرای فرمان هوشمند</string>
+    <string name="btn_ai_classify">دسته‌بندی خودکار دامنه‌های ناشناس با AI</string>
     <string name="btn_reset_rules">بازنشانی قوانین و حافظه</string>
     <string name="active_direct_label">لیست عبور مستقیم (OK ریموت یا × برای حذف):</string>
     <string name="active_proxy_label">لیست اختصاصی پروکسی (OK ریموت یا × برای حذف):</string>
@@ -50,17 +53,20 @@
     <string name="remove_rule_msg">آیا %1$s از لیست حذف شود؟</string>
     <string name="btn_remove">حذف</string>
     <string name="btn_cancel">انصراف</string>
-    <string name="live_log_title">لاگ زنده درخواست‌ها (انتخاب دامنه = افزودن به مستقیم)</string>
+    <string name="live_log_title">لاگ زنده درخواست‌ها (TLS SNI • AI-HEAL • SAVER)</string>
     <string name="live_log_empty">هنوز درخواستی ثبت نشده است.</string>
 
-    <string name="tab_security_title">امنیت و عیب‌یاب هوشمند شبکه</string>
+    <string name="tab_security_title">سپر امنیتی AI، صرفه‌جویی و عیب‌یاب</string>
     <string name="switch_kill_switch">Kill Switch هوشمند (توقف در صورت قطع VPN)</string>
     <string name="switch_direct_socket">عبور مستقیم سایت‌های داخلی از سوکت غیر-VPN</string>
+    <string name="switch_smart_failover">مسیریاب خودترمیم‌گر AI و تشخیص دامنه از TLS SNI</string>
+    <string name="switch_data_saver">صرفه‌جویی هوشمند هات‌اسپات (مهار آپدیت ویندوز و تله‌متری)</string>
+    <string name="switch_threat_guard">سپر هوشمند تشخیص بدافزار (DGA) و قرنطینه خودکار</string>
     <string name="switch_auth">قفل دسترسی با نام کاربری و رمز عبور</string>
     <string name="hint_username">نام کاربری</string>
     <string name="hint_password">رمز عبور</string>
     <string name="btn_run_doctor">اجرای عیب‌یاب هوشمند شبکه</string>
-    <string name="doctor_idle">برای بررسی وضعیت VPN فعال، شبکه، سایت‌های داخلی و خطاها کلیک کنید.</string>
+    <string name="doctor_idle">برای بررسی وضعیت VPN، تشخیص SNI، ترمیم خودکار، صرفه‌جویی و امنیت کلیک کنید.</string>
     <string name="anomaly_normal">الگوی ترافیک: عادی ✓</string>
 
     <string name="tab_settings_title">تنظیمات</string>
@@ -76,12 +82,12 @@
     <string name="label_port">پورت پروکسی HTTP (پورت SOCKS5 خودکار +1 می‌شود)</string>
     <string name="label_speed_limit">محدودیت سرعت هر دستگاه (KB/s، صفر = نامحدود)</string>
     <string name="label_anomaly_kb">آستانه هشدار مصرف غیرعادی (KB/s)</string>
-    <string name="label_gemini_key">کلید Gemini API (اختیاری - آفلاین هم کار می‌کند)</string>
+    <string name="label_gemini_key">کلید Gemini API (رمزنگاری‌شده در Android Keystore)</string>
     <string name="btn_test_ai">تست اتصال به هوش مصنوعی</string>
     <string name="ai_testing">در حال تست اتصال به Gemini API...</string>
     <string name="ai_test_empty">ابتدا کلید API را وارد کنید.</string>
     <string name="btn_save_settings">ذخیره تنظیمات</string>
     <string name="settings_saved">تنظیمات ذخیره شد</string>
-    <string name="info_dialog_title">راهنمای اتصال همه VPNها و ریموت تلویزیون</string>
-    <string name="info_dialog_body">۱. هر VPN دلخواه (V2Ray، WireGuard، OpenVPN، Windscribe و...) را روی گوشی یا اندروید TV وصل کنید و در صورت وجود، Allow LAN را روشن کنید.\n۲. در اندروید TV با دکمه‌های جهت ریموت (بالا/پایین/چپ/راست و OK) راحت بین منو و بخش‌ها جابجا شوید؛ دکمه Back در هر تب به خانه برمی‌گردد.\n۳. آدرس http://IP:Port/setup را در مرورگر ویندوز باز کنید تا فایل تنظیم یک‌کلیکی (.bat) دانلود شود.\n۴. پروکسی HTTP روی پورت انتخابی (8080) و SOCKS5 خودکار روی پورت بعدی (8081) فعال است.</string>
+    <string name="info_dialog_title">راهنمای SmartProxy v2.0 • هوش مصنوعی و تلویزیون</string>
+    <string name="info_dialog_body">۱. هر VPN دلخواه (V2Ray، WireGuard، OpenVPN و...) را روی گوشی یا اندروید TV وصل کرده و Allow LAN را روشن کنید.\n۲. با اسکن QR Code یا باز کردن http://IP:Port/setup فایل نصب یک‌کلیکی ویندوز (.bat) یا پروفایل آیفون و مک (.mobileconfig) را نصب کنید.\n۳. موتور TLS SNI حتی روی اتصالات IP نام واقعی دامنه را بدون بازگشایی رمز تشخیص می‌دهد و مسیریاب AI خطاهای تحریم (403) و فیلتر را خودکار ترمیم می‌کند.\n۴. با روشن کردن «صرفه‌جویی هوشمند هات‌اسپات» در تب امنیت، مصرف گیگابایتی آپدیت‌های پس‌زمینه ویندوز مهار می‌شود.</string>
 </resources>

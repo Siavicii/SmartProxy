@@ -9,21 +9,23 @@
     <string name="btn_connect">Connect</string>
     <string name="btn_disconnect">Disconnect</string>
     <string name="location_offline_title">Ready to Share</string>
-    <string name="location_offline_sub">Works with any VPN (V2Ray, WireGuard, OpenVPN, etc.)</string>
+    <string name="location_offline_sub">Universal VPN Proxy • TLS SNI &amp; AI Smart Failover v2.0</string>
     <string name="location_detecting">Detecting exit country...</string>
     <string name="label_download">↓ DOWNLOAD</string>
     <string name="label_upload">↑ UPLOAD</string>
     <string name="this_session">%1$s this session</string>
     <string name="copy_proxy">HTTP &amp; SOCKS5</string>
     <string name="copy_pac">Copy PAC URL</string>
-    <string name="copy_setup">Windows Setup</string>
-    <string name="btn_show_qr">Show QR Code (Quick Scan)</string>
+    <string name="copy_setup">Win &amp; iOS Setup</string>
+    <string name="btn_show_qr">Show QR Code (Win / iOS / Android)</string>
     <string name="qr_dialog_title">Quick Connect QR Code</string>
     <string name="qr_tab_setup">Setup</string>
+    <string name="qr_tab_apple">iOS/Mac</string>
     <string name="qr_tab_pac">PAC</string>
     <string name="qr_tab_http">HTTP</string>
     <string name="qr_tab_socks">SOCKS5</string>
-    <string name="qr_desc_setup">Scan to open the Setup page &amp; Windows 1-click script</string>
+    <string name="qr_desc_setup">Scan to open the Web Setup portal (Windows .bat &amp; Apple profile)</string>
+    <string name="qr_desc_apple">Scan with iPhone, iPad or Mac camera for 1-click Smart PAC profile</string>
     <string name="qr_desc_pac">Scan for Smart PAC URL (auto-bypasses Iranian &amp; office sites)</string>
     <string name="qr_desc_http">HTTP Proxy address for browsers, phones &amp; SmartTube</string>
     <string name="qr_desc_socks">SOCKS5 Proxy address for Telegram, Super Proxy &amp; apps</string>
@@ -33,16 +35,17 @@
     <string name="copied_msg">Copied: %1$s</string>
     <string name="hotspot_missing">Connect to Wi-Fi, Ethernet or Hotspot</string>
     <string name="connected_devices_title">CONNECTED DEVICES (%1$d)</string>
-    <string name="no_devices_connected">No devices connected yet. Point your PC/phone proxy to the address above.</string>
+    <string name="no_devices_connected">No devices connected yet. Scan QR code or point your PC/phone proxy above.</string>
     <string name="btn_block">Block</string>
     <string name="btn_unblock">Unblock</string>
 
-    <string name="tab_rules_title">Smart Routing &amp; Live Log</string>
+    <string name="tab_rules_title">Smart Routing, AI Commands &amp; Live Log</string>
     <string name="direct_bypass_hint">Add Iranian / office domain or IP (e.g. oa.company.ir or 172.20.1.5)</string>
     <string name="btn_add_direct">Add to Direct Bypass</string>
-    <string name="nl_rule_title">Natural Language Rules</string>
-    <string name="nl_rule_hint">e.g. Banks, office automation and .ir direct; YouTube and AI via proxy; stop at 23</string>
-    <string name="btn_apply_nl">Apply Smart Rule</string>
+    <string name="nl_rule_title">AI Command Actions &amp; Natural Language Rules</string>
+    <string name="nl_rule_hint">e.g. Banks &amp; .ir direct; sanctioned dev &amp; AI via proxy; limit 192.168.43.10 to 500 KB; enable data saver; stop at 23</string>
+    <string name="btn_apply_nl">Apply AI Command / Rule</string>
+    <string name="btn_ai_classify">AI Auto-Classify Unknown Domains</string>
     <string name="btn_reset_rules">Reset Rules &amp; Learning</string>
     <string name="active_direct_label">Direct Bypass (press OK or × to remove):</string>
     <string name="active_proxy_label">Proxy-Only (press OK or × to remove):</string>
@@ -50,17 +53,20 @@
     <string name="remove_rule_msg">Remove %1$s from this list?</string>
     <string name="btn_remove">Remove</string>
     <string name="btn_cancel">Cancel</string>
-    <string name="live_log_title">LIVE REQUEST LOG (select domain to bypass VPN)</string>
+    <string name="live_log_title">LIVE REQUEST LOG (TLS SNI • AI-HEAL • SAVER)</string>
     <string name="live_log_empty">No requests logged yet.</string>
 
-    <string name="tab_security_title">Security &amp; AI Network Doctor</string>
+    <string name="tab_security_title">AI Shield, Data Saver &amp; Network Doctor</string>
     <string name="switch_kill_switch">Smart Kill Switch (block if VPN drops)</string>
     <string name="switch_direct_socket">Bypass VPN Socket for Direct Rules (Android)</string>
+    <string name="switch_smart_failover">AI Smart Failover &amp; TLS SNI Router (anti-sanction)</string>
+    <string name="switch_data_saver">AI Hotspot Data Saver (limit OS updates &amp; telemetry)</string>
+    <string name="switch_threat_guard">AI Threat Guard &amp; Per-Device Auto-Quarantine</string>
     <string name="switch_auth">Require Username &amp; Password</string>
     <string name="hint_username">Username</string>
     <string name="hint_password">Password</string>
     <string name="btn_run_doctor">Run AI Network Doctor</string>
-    <string name="doctor_idle">Press above to diagnose any active VPN, network, Direct Bypass &amp; errors.</string>
+    <string name="doctor_idle">Press above to diagnose VPN, TLS SNI, AI Failover, Data Saver &amp; device threats.</string>
     <string name="anomaly_normal">Traffic pattern: Normal ✓</string>
 
     <string name="tab_settings_title">Settings</string>
@@ -76,12 +82,12 @@
     <string name="label_port">HTTP Proxy Port (SOCKS5 runs on Port + 1)</string>
     <string name="label_speed_limit">Per-Device Speed Limit (KB/s, 0 = Unlimited)</string>
     <string name="label_anomaly_kb">Anomaly Alert Threshold (KB/s)</string>
-    <string name="label_gemini_key">Gemini API Key (Optional - works offline too)</string>
+    <string name="label_gemini_key">Gemini API Key (Encrypted in Android Keystore)</string>
     <string name="btn_test_ai">Test AI Connection</string>
     <string name="ai_testing">Testing Gemini API connection...</string>
     <string name="ai_test_empty">Enter your Gemini API key first.</string>
     <string name="btn_save_settings">Save Settings</string>
     <string name="settings_saved">Settings saved</string>
-    <string name="info_dialog_title">Universal VPN &amp; TV Remote Guide</string>
-    <string name="info_dialog_body">1. Connect any VPN app on your phone or Android TV (V2Ray, WireGuard, OpenVPN, Windscribe, etc.) and enable Allow LAN if available.\n2. On Android TV, use the remote D-Pad (Left/Right/Up/Down + OK) to navigate; press Back on any tab to return Home.\n3. Open http://IP:Port/setup on Windows to download the 1-click setup script (.bat).\n4. HTTP runs on Port (8080) and SOCKS5 runs on Port+1 (8081).</string>
+    <string name="info_dialog_title">SmartProxy v2.0 • Universal VPN &amp; AI Guide</string>
+    <string name="info_dialog_body">1. Connect any VPN app on your phone or Android TV (V2Ray, WireGuard, OpenVPN, etc.) and enable Allow LAN.\n2. Open http://IP:Port/setup or scan the QR code for 1-click Windows (.bat) and iPhone/iPad/Mac (.mobileconfig) Smart PAC installation.\n3. Zero-MITM TLS SNI extracts real domain names even on raw IP connections, while AI Failover automatically heals sanctioned (403/451) or filtered routes.\n4. Enable AI Hotspot Data Saver in Security to throttle heavy background Windows/OS updates.</string>
 </resources>

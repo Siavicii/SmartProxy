@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicLong
 object RequestLogTracker {
 
     enum class RouteType {
-        DIRECT, PROXY, BLOCKED
+        DIRECT, PROXY, HEALED, SAVED, BLOCKED
     }
 
     data class LogEntry(
@@ -17,7 +17,8 @@ object RequestLogTracker {
         val host: String,
         val route: RouteType,
         val protocol: String,
-        val clientIp: String
+        val clientIp: String,
+        val tag: String = ""
     )
 
     val revision = AtomicLong(0)
@@ -27,7 +28,7 @@ object RequestLogTracker {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
     }
 
-    fun record(host: String, route: RouteType, protocol: String, clientIp: String) {
+    fun record(host: String, route: RouteType, protocol: String, clientIp: String, tag: String = "") {
         if (host.isBlank()) return
         val formattedTime = timeFmt.get()?.format(Date()) ?: ""
         val entry = LogEntry(
@@ -35,10 +36,11 @@ object RequestLogTracker {
             host = host,
             route = route,
             protocol = protocol,
-            clientIp = clientIp
+            clientIp = clientIp,
+            tag = tag
         )
         logs.addFirst(entry)
-        while (logs.size > 40) {
+        while (logs.size > 50) {
             logs.pollLast() ?: break
         }
         revision.incrementAndGet()

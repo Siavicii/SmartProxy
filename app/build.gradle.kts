@@ -11,8 +11,8 @@ android {
         applicationId = "com.smart.proxy"
         minSdk = 21
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.9.0"
+        versionCode = 14
+        versionName = "2.0.0"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
@@ -34,7 +34,8 @@ android {
         }
         release {
             signingConfig = signingConfigs.getByName("smartproxy")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

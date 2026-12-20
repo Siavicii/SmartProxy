@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etDirectDomain: EditText
     private lateinit var btnAddDirect: Button
     private lateinit var etNlRule: EditText
+    private lateinit var btnAiClassifyDomains: Button
     private lateinit var tvActiveRulesSummary: TextView
     private lateinit var tvDirectBypassHeader: TextView
     private lateinit var chipGroupDirect: ChipGroup
@@ -84,6 +85,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAnomalyStatus: TextView
     private lateinit var switchKillSwitch: MaterialSwitch
     private lateinit var switchDirectSocket: MaterialSwitch
+    private lateinit var switchSmartFailover: MaterialSwitch
+    private lateinit var switchDataSaver: MaterialSwitch
+    private lateinit var switchThreatGuard: MaterialSwitch
     private lateinit var switchAuth: MaterialSwitch
     private lateinit var etUsername: EditText
     private lateinit var etPassword: EditText
@@ -104,7 +108,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAiTestResult: TextView
     private lateinit var btnSaveSettings: Button
 
-    private val bgExecutor = Executors.newCachedThreadPool()
+    private val bgExecutor = Executors.newFixedThreadPool(3)
     private val handler = Handler(Looper.getMainLooper())
     private val decelInterpolator = DecelerateInterpolator(1.8f)
     private val overshootInterpolator = OvershootInterpolator(1.35f)
@@ -117,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     private var lastAiTestSuccess: Boolean? = null
     private var currentTab = 0
     private var isFirstTabSetup = true
+    private var isSyncingUiFromConfig = false
 
     private val uiTicker = object : Runnable {
         override fun run() {
@@ -181,6 +186,7 @@ class MainActivity : AppCompatActivity() {
         etDirectDomain = findViewById(R.id.etDirectDomain)
         btnAddDirect = findViewById(R.id.btnAddDirect)
         etNlRule = findViewById(R.id.etNlRule)
+        btnAiClassifyDomains = findViewById(R.id.btnAiClassifyDomains)
         tvActiveRulesSummary = findViewById(R.id.tvActiveRulesSummary)
         tvDirectBypassHeader = findViewById(R.id.tvDirectBypassHeader)
         chipGroupDirect = findViewById(R.id.chipGroupDirect)
@@ -191,6 +197,9 @@ class MainActivity : AppCompatActivity() {
         tvAnomalyStatus = findViewById(R.id.tvAnomalyStatus)
         switchKillSwitch = findViewById(R.id.switchKillSwitch)
         switchDirectSocket = findViewById(R.id.switchDirectSocket)
+        switchSmartFailover = findViewById(R.id.switchSmartFailover)
+        switchDataSaver = findViewById(R.id.switchDataSaver)
+        switchThreatGuard = findViewById(R.id.switchThreatGuard)
         switchAuth = findViewById(R.id.switchAuth)
         etUsername = findViewById(R.id.etUsername)
         etPassword = findViewById(R.id.etPassword)
@@ -335,6 +344,21 @@ class MainActivity : AppCompatActivity() {
                 safeUi {
                     btn.isEnabled = true
                     tvActiveRulesSummary.text = result.summary
+                    syncSwitchesAndLimitsFromConfig()
+                    refreshRuleChips()
+                    renderConnectedDevices(force = true)
+                }
+            }
+        }
+
+        btnAiClassifyDomains.setOnClickListener { btn ->
+            animateButtonTap(btn)
+            btn.isEnabled = false
+            bgExecutor.execute {
+                val summary = SmartAiEngine.classifyUnknownDomains(this)
+                safeUi {
+                    btn.isEnabled = true
+                    tvActiveRulesSummary.text = summary
                     refreshRuleChips()
                 }
             }
@@ -345,6 +369,7 @@ class MainActivity : AppCompatActivity() {
             etNlRule.setText("")
             tvActiveRulesSummary.text = ""
             refreshRuleChips()
+            renderConnectedDevices(force = true)
         }
 
         btnRunDoctor.setOnClickListener { btn ->
@@ -389,10 +414,16 @@ class MainActivity : AppCompatActivity() {
             animateButtonTap(it)
             saveAllSettings()
         }
-        switchKillSwitch.setOnCheckedChangeListener { _, _ -> saveAllSettings(silent = true) }
-        switchDirectSocket.setOnCheckedChangeListener { _, _ -> saveAllSettings(silent = true) }
-        switchAuth.setOnCheckedChangeListener { _, _ -> saveAllSettings(silent = true) }
-        switchAutoBoot.setOnCheckedChangeListener { _, _ -> saveAllSettings(silent = true) }
+        val onSwitchChanged = { _: Any?, _: Boolean ->
+            if (!isSyncingUiFromConfig) saveAllSettings(silent = true)
+        }
+        switchKillSwitch.setOnCheckedChangeListener(onSwitchChanged)
+        switchDirectSocket.setOnCheckedChangeListener(onSwitchChanged)
+        switchSmartFailover.setOnCheckedChangeListener(onSwitchChanged)
+        switchDataSaver.setOnCheckedChangeListener(onSwitchChanged)
+        switchThreatGuard.setOnCheckedChangeListener(onSwitchChanged)
+        switchAuth.setOnCheckedChangeListener(onSwitchChanged)
+        switchAutoBoot.setOnCheckedChangeListener(onSwitchChanged)
 
         val saveCredsOnBlur = View.OnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) saveAllSettings(silent = true)
@@ -509,6 +540,7 @@ class MainActivity : AppCompatActivity() {
         btnRunDoctor.backgroundTintList = accentTintList
         btnSaveSettings.backgroundTintList = accentTintList
         btnTestAi.setTextColor(accentColor)
+        btnAiClassifyDomains.setTextColor(accentColor)
 
         // Update key text accents
         btnCopyPac.setTextColor(accentColor)
@@ -530,7 +562,10 @@ class MainActivity : AppCompatActivity() {
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(Color.BLACK, Color.parseColor("#AAAAAA"))
         )
-        listOf(switchKillSwitch, switchDirectSocket, switchAuth, switchAutoBoot).forEach { sw ->
+        listOf(
+            switchKillSwitch, switchDirectSocket, switchSmartFailover,
+            switchDataSaver, switchThreatGuard, switchAuth, switchAutoBoot
+        ).forEach { sw ->
             sw.trackTintList = switchTrackColors
             sw.thumbTintList = switchThumbColors
             setBackgroundKeepPadding(
@@ -707,7 +742,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupTvRemoteEnhancements() {
         val buttons = listOf(
-            R.id.btnAddDirect, R.id.btnApplyNlRule, R.id.btnResetLearning,
+            R.id.btnAddDirect, R.id.btnApplyNlRule, R.id.btnAiClassifyDomains, R.id.btnResetLearning,
             R.id.btnRunDoctor, R.id.btnLangEn, R.id.btnLangFa, R.id.btnTestAi, R.id.btnSaveSettings
         )
         for (id in buttons) {
@@ -891,6 +926,20 @@ class MainActivity : AppCompatActivity() {
         btnQuickLang.text = if (isCurrentLangPersian()) "EN" else "FA"
     }
 
+    private fun syncSwitchesAndLimitsFromConfig() {
+        isSyncingUiFromConfig = true
+        try {
+            switchKillSwitch.isChecked = ProxyConfig.isKillSwitchEnabled(this)
+            switchDirectSocket.isChecked = ProxyConfig.isDirectSocketBypassEnabled(this)
+            switchSmartFailover.isChecked = ProxyConfig.isSmartFailoverEnabled(this)
+            switchDataSaver.isChecked = ProxyConfig.isDataSaverEnabled(this)
+            switchThreatGuard.isChecked = ProxyConfig.isThreatGuardEnabled(this)
+            etSpeedLimit.setText(ProxyConfig.getSpeedLimitKb(this).toString())
+        } finally {
+            isSyncingUiFromConfig = false
+        }
+    }
+
     private fun saveAllSettings(silent: Boolean = false) {
         val newPort = (etPort.text.toString().toIntOrNull() ?: 8080).coerceIn(1024, 65534)
         val newSpeedLimit = (etSpeedLimit.text.toString().toIntOrNull() ?: 0).coerceAtLeast(0)
@@ -907,7 +956,10 @@ class MainActivity : AppCompatActivity() {
             username = etUsername.text.toString().trim(),
             password = etPassword.text.toString(),
             anomalyThresholdKb = newAnomalyKb,
-            geminiApiKey = etGeminiKey.text.toString()
+            geminiApiKey = etGeminiKey.text.toString(),
+            smartFailover = switchSmartFailover.isChecked,
+            dataSaver = switchDataSaver.isChecked,
+            threatGuard = switchThreatGuard.isChecked
         )
         if (!silent) {
             etPort.setText(newPort.toString())
@@ -923,17 +975,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadSettings() {
-        switchAutoBoot.isChecked = ProxyConfig.isAutoStartOnBoot(this)
-        switchKillSwitch.isChecked = ProxyConfig.isKillSwitchEnabled(this)
-        switchDirectSocket.isChecked = ProxyConfig.isDirectSocketBypassEnabled(this)
-        switchAuth.isChecked = ProxyConfig.isAuthEnabled(this)
-        etUsername.setText(ProxyConfig.getUsername(this))
-        etPassword.setText(ProxyConfig.getPassword(this))
-        etPort.setText(ProxyConfig.getPort(this).toString())
-        etSpeedLimit.setText(ProxyConfig.getSpeedLimitKb(this).toString())
-        etAnomalyThreshold.setText(ProxyConfig.getAnomalyThresholdKb(this).toString())
-        etGeminiKey.setText(ProxyConfig.getGeminiApiKey(this))
-        etNlRule.setText(ProxyConfig.getLastNlRule(this))
+        isSyncingUiFromConfig = true
+        try {
+            switchAutoBoot.isChecked = ProxyConfig.isAutoStartOnBoot(this)
+            switchKillSwitch.isChecked = ProxyConfig.isKillSwitchEnabled(this)
+            switchDirectSocket.isChecked = ProxyConfig.isDirectSocketBypassEnabled(this)
+            switchSmartFailover.isChecked = ProxyConfig.isSmartFailoverEnabled(this)
+            switchDataSaver.isChecked = ProxyConfig.isDataSaverEnabled(this)
+            switchThreatGuard.isChecked = ProxyConfig.isThreatGuardEnabled(this)
+            switchAuth.isChecked = ProxyConfig.isAuthEnabled(this)
+            etUsername.setText(ProxyConfig.getUsername(this))
+            etPassword.setText(ProxyConfig.getPassword(this))
+            etPort.setText(ProxyConfig.getPort(this).toString())
+            etSpeedLimit.setText(ProxyConfig.getSpeedLimitKb(this).toString())
+            etAnomalyThreshold.setText(ProxyConfig.getAnomalyThresholdKb(this).toString())
+            etGeminiKey.setText(ProxyConfig.getGeminiApiKey(this))
+            etNlRule.setText(ProxyConfig.getLastNlRule(this))
+        } finally {
+            isSyncingUiFromConfig = false
+        }
         refreshRuleChips()
     }
 
@@ -1043,10 +1103,12 @@ class MainActivity : AppCompatActivity() {
                     when (entry.route) {
                         RequestLogTracker.RouteType.DIRECT -> Color.parseColor("#4CAF50")
                         RequestLogTracker.RouteType.PROXY -> accentColor
+                        RequestLogTracker.RouteType.HEALED -> Color.parseColor("#00E5FF")
+                        RequestLogTracker.RouteType.SAVED -> Color.parseColor("#FFB300")
                         RequestLogTracker.RouteType.BLOCKED -> Color.parseColor("#FF5252")
                     }
                 )
-                layoutParams = LinearLayout.LayoutParams((56 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                layoutParams = LinearLayout.LayoutParams((58 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
             }
 
             val hostTv = TextView(this).apply {
@@ -1057,8 +1119,9 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
 
+            val tagSuffix = if (entry.tag.isNotEmpty()) " [${entry.tag}]" else ""
             val metaTv = TextView(this).apply {
-                text = "${entry.protocol} • ${entry.timeText}"
+                text = "${entry.protocol}$tagSuffix • ${entry.timeText}"
                 textSize = 10f
                 setTextColor(Color.parseColor("#6E6E73"))
             }
@@ -1172,6 +1235,12 @@ class MainActivity : AppCompatActivity() {
             val subParts = mutableListOf(dev.ip)
             if (dev.appOrBrowser.isNotEmpty()) subParts.add(dev.appOrBrowser)
             subParts.add(ProxyConfig.formatBytes(dev.totalBytes.get()))
+            ConnectedDevicesTracker.getDeviceSpeedLimitKb(dev.ip)?.let { customKb ->
+                subParts.add("≤${customKb}KB/s")
+            }
+            if (blocked && dev.quarantineReason.isNotEmpty()) {
+                subParts.add("🛡️ ${dev.quarantineReason}")
+            }
             val subText = subParts.joinToString(" • ")
 
             val textCol = LinearLayout(this).apply {
@@ -1404,6 +1473,13 @@ class MainActivity : AppCompatActivity() {
                 qrContent = "http://$ip:$httpPort/setup",
                 displayText = "http://$ip:$httpPort/setup",
                 subtitle = getString(R.string.qr_desc_setup),
+                hasAuth = false
+            ),
+            QrMode(
+                tabView = dialogView.findViewById(R.id.btnQrTabApple),
+                qrContent = "http://$ip:$httpPort/apple.mobileconfig",
+                displayText = "http://$ip:$httpPort/apple.mobileconfig",
+                subtitle = getString(R.string.qr_desc_apple),
                 hasAuth = false
             ),
             QrMode(

@@ -4,7 +4,9 @@ import java.net.InetAddress
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -19,31 +21,73 @@ object ConnectedDevicesTracker {
         @Volatile var icon: String = "🌐",
         val activeConns: AtomicInteger = AtomicInteger(0),
         val totalBytes: AtomicLong = AtomicLong(0),
+        val failedConnections: AtomicInteger = AtomicInteger(0),
+        val suspiciousEvents: AtomicInteger = AtomicInteger(0),
+        @Volatile var quarantineReason: String = "",
         @Volatile var lastSeenMs: Long = System.currentTimeMillis()
     ) {
         internal val rateLock = Any()
         internal var windowStartMs: Long = System.currentTimeMillis()
         internal var bytesInWindow: Long = 0L
+        internal var recentFailWindowMs: Long = System.currentTimeMillis()
+        internal var recentFailsInWindow: Int = 0
     }
 
     val revision = AtomicLong(0)
 
     private val devices = ConcurrentHashMap<String, DeviceInfo>()
     private val blockedIps: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
-    private val dnsExecutor = Executors.newCachedThreadPool()
+    private val deviceSpeedLimitsKb = ConcurrentHashMap<String, Int>()
+
+    // Bounded background pool for reverse DNS lookups (prevents thread explosion)
+    private val dnsExecutor = ThreadPoolExecutor(
+        0, 4, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(64),
+        ThreadPoolExecutor.DiscardPolicy()
+    )
 
     fun isBlocked(ip: String): Boolean = blockedIps.contains(ip)
 
-    fun toggleBlock(ip: String): Boolean {
-        val nowBlocked = if (blockedIps.contains(ip)) {
-            blockedIps.remove(ip)
-            false
-        } else {
+    fun setBlockState(ip: String, blocked: Boolean) {
+        if (blocked) {
             blockedIps.add(ip)
-            true
+        } else {
+            blockedIps.remove(ip)
+            devices[ip]?.let {
+                it.quarantineReason = ""
+                it.suspiciousEvents.set(0)
+            }
         }
         revision.incrementAndGet()
+    }
+
+    fun toggleBlock(ip: String): Boolean {
+        val nowBlocked = !blockedIps.contains(ip)
+        setBlockState(ip, nowBlocked)
         return nowBlocked
+    }
+
+    fun quarantineDevice(ip: String, reason: String) {
+        if (ip.isBlank() || ip == "unknown" || ip == "127.0.0.1") return
+        val info = devices.getOrPut(ip) { DeviceInfo(ip = ip) }
+        info.quarantineReason = reason
+        blockedIps.add(ip)
+        revision.incrementAndGet()
+    }
+
+    fun setDeviceSpeedLimitKb(ip: String, limitKb: Int) {
+        if (limitKb <= 0) {
+            deviceSpeedLimitsKb.remove(ip)
+        } else {
+            deviceSpeedLimitsKb[ip] = limitKb
+        }
+        revision.incrementAndGet()
+    }
+
+    fun getDeviceSpeedLimitKb(ip: String): Int? = deviceSpeedLimitsKb[ip]
+
+    fun clearDeviceSpeedLimits() {
+        deviceSpeedLimitsKb.clear()
+        revision.incrementAndGet()
     }
 
     fun onConnectionOpened(ip: String): DeviceInfo {
@@ -80,6 +124,26 @@ object ConnectedDevicesTracker {
         }
     }
 
+    fun recordConnectionFailure(ip: String): Int {
+        val info = devices[ip] ?: return 0
+        info.failedConnections.incrementAndGet()
+        synchronized(info.rateLock) {
+            val now = System.currentTimeMillis()
+            if (now - info.recentFailWindowMs > 30_000L) {
+                info.recentFailWindowMs = now
+                info.recentFailsInWindow = 1
+            } else {
+                info.recentFailsInWindow++
+            }
+            return info.recentFailsInWindow
+        }
+    }
+
+    fun recordSuspiciousHit(ip: String): Int {
+        val info = devices.getOrPut(ip) { DeviceInfo(ip = ip) }
+        return info.suspiciousEvents.incrementAndGet()
+    }
+
     fun addBytes(ip: String, bytes: Long) {
         devices[ip]?.let {
             it.totalBytes.addAndGet(bytes)
@@ -88,12 +152,27 @@ object ConnectedDevicesTracker {
     }
 
     /**
-     * Enforces aggregate per-device speed limit (in KB/s) across all parallel sockets from the same IP.
+     * Enforces aggregate per-device speed limit (in KB/s) across all parallel sockets from the same IP,
+     * plus optional route-specific throttling (e.g. AI Hotspot Data Saver capping bulk OS updates).
      */
-    fun throttleDeviceIfNeeded(ip: String, bytesTransferred: Int, limitKbPerSec: Int) {
-        if (limitKbPerSec <= 0 || bytesTransferred <= 0) return
+    fun throttleDeviceIfNeeded(
+        ip: String,
+        bytesTransferred: Int,
+        globalLimitKbPerSec: Int,
+        routeThrottleKbPerSec: Int = 0
+    ) {
+        if (bytesTransferred <= 0) return
+        val deviceOverride = deviceSpeedLimitsKb[ip] ?: 0
+        val baseDeviceLimit = if (deviceOverride > 0) deviceOverride else globalLimitKbPerSec
+        val effectiveLimitKb = when {
+            baseDeviceLimit > 0 && routeThrottleKbPerSec > 0 -> minOf(baseDeviceLimit, routeThrottleKbPerSec)
+            routeThrottleKbPerSec > 0 -> routeThrottleKbPerSec
+            else -> baseDeviceLimit
+        }
+        if (effectiveLimitKb <= 0) return
+
         val info = devices[ip] ?: return
-        val limitBytes = limitKbPerSec * 1024L
+        val limitBytes = effectiveLimitKb * 1024L
         var sleepMs = 0L
 
         synchronized(info.rateLock) {
@@ -192,7 +271,7 @@ object ConnectedDevicesTracker {
     fun getDevicesSnapshot(): List<DeviceInfo> {
         val now = System.currentTimeMillis()
         return devices.values
-            .filter { it.activeConns.get() > 0 || (now - it.lastSeenMs) < 30 * 60 * 1000 }
+            .filter { it.activeConns.get() > 0 || blockedIps.contains(it.ip) || (now - it.lastSeenMs) < 30 * 60 * 1000 }
             .sortedByDescending { it.lastSeenMs }
     }
 

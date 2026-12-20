@@ -27,9 +27,13 @@ object ProxyConfig {
     private const val KEY_AUTO_STOP_HOUR = "auto_stop_hour"
     private const val KEY_DIRECT_DOMAINS = "direct_domains"
     private const val KEY_PROXY_DOMAINS = "proxy_domains"
+    private const val KEY_BLOCKED_DOMAINS = "blocked_domains"
     private const val KEY_NL_RULE = "nl_rule_text"
     private const val KEY_FLAG_STYLE = "flag_display_style"
     private const val KEY_ACCENT_HEX = "accent_color_hex"
+    private const val KEY_SMART_FAILOVER = "ai_smart_failover"
+    private const val KEY_DATA_SAVER = "ai_hotspot_data_saver"
+    private const val KEY_THREAT_GUARD = "ai_threat_guard"
 
     const val ACCENT_LIME = "#C6FF00"
     const val ACCENT_CYAN = "#00E5FF"
@@ -56,21 +60,63 @@ object ProxyConfig {
 
     fun getSpeedLimitKb(context: Context): Int = prefs(context).getInt(KEY_SPEED_LIMIT_KB, 0)
 
+    fun setSpeedLimitKb(context: Context, kb: Int) {
+        prefs(context).edit().putInt(KEY_SPEED_LIMIT_KB, kb.coerceAtLeast(0)).apply()
+    }
+
     fun isAutoStartOnBoot(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_BOOT, false)
 
     fun isKillSwitchEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_KILL_SWITCH, true)
 
+    fun setKillSwitchEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_KILL_SWITCH, enabled).apply()
+    }
+
     fun isDirectSocketBypassEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_DIRECT_SOCKET, true)
+
+    fun isSmartFailoverEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_SMART_FAILOVER, true)
+
+    fun setSmartFailoverEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SMART_FAILOVER, enabled).apply()
+    }
+
+    fun isDataSaverEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_DATA_SAVER, false)
+
+    fun setDataSaverEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DATA_SAVER, enabled).apply()
+    }
+
+    fun isThreatGuardEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_THREAT_GUARD, true)
+
+    fun setThreatGuardEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_THREAT_GUARD, enabled).apply()
+    }
 
     fun isAuthEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTH_ENABLED, false)
 
     fun getUsername(context: Context): String = prefs(context).getString(KEY_USERNAME, "") ?: ""
 
-    fun getPassword(context: Context): String = prefs(context).getString(KEY_PASSWORD, "") ?: ""
+    fun getPassword(context: Context): String {
+        val raw = prefs(context).getString(KEY_PASSWORD, "") ?: ""
+        if (raw.isEmpty()) return ""
+        val plain = SecretVault.decrypt(raw)
+        if (!raw.startsWith("enc:")) {
+            prefs(context).edit().putString(KEY_PASSWORD, SecretVault.encrypt(plain)).apply()
+        }
+        return plain
+    }
 
     fun getAnomalyThresholdKb(context: Context): Int = prefs(context).getInt(KEY_ANOMALY_KB, 2048)
 
-    fun getGeminiApiKey(context: Context): String = prefs(context).getString(KEY_GEMINI_KEY, "") ?: ""
+    fun getGeminiApiKey(context: Context): String {
+        val raw = prefs(context).getString(KEY_GEMINI_KEY, "") ?: ""
+        if (raw.isEmpty()) return ""
+        val plain = SecretVault.decrypt(raw)
+        if (!raw.startsWith("enc:")) {
+            prefs(context).edit().putString(KEY_GEMINI_KEY, SecretVault.encrypt(plain)).apply()
+        }
+        return plain
+    }
 
     fun getGeminiModel(context: Context): String =
         prefs(context).getString(KEY_GEMINI_MODEL, "gemini-2.5-flash") ?: "gemini-2.5-flash"
@@ -149,6 +195,15 @@ object ProxyConfig {
         if (set.remove(domain)) saveProxyDomains(context, set)
     }
 
+    fun getBlockedDomains(context: Context): MutableSet<String> {
+        val stored = prefs(context).getStringSet(KEY_BLOCKED_DOMAINS, null)
+        return if (stored != null) HashSet(stored) else hashSetOf()
+    }
+
+    fun saveBlockedDomains(context: Context, domains: Set<String>) {
+        prefs(context).edit().putStringSet(KEY_BLOCKED_DOMAINS, HashSet(domains)).apply()
+    }
+
     fun getLastNlRule(context: Context): String = prefs(context).getString(KEY_NL_RULE, "") ?: ""
 
     fun setLastNlRule(context: Context, rule: String) {
@@ -159,6 +214,7 @@ object ProxyConfig {
         prefs(context).edit()
             .remove(KEY_DIRECT_DOMAINS)
             .remove(KEY_PROXY_DOMAINS)
+            .remove(KEY_BLOCKED_DOMAINS)
             .remove(KEY_AUTO_STOP_HOUR)
             .remove(KEY_NL_RULE)
             .apply()
@@ -175,7 +231,10 @@ object ProxyConfig {
         username: String,
         password: String,
         anomalyThresholdKb: Int,
-        geminiApiKey: String
+        geminiApiKey: String,
+        smartFailover: Boolean = isSmartFailoverEnabled(context),
+        dataSaver: Boolean = isDataSaverEnabled(context),
+        threatGuard: Boolean = isThreatGuardEnabled(context)
     ) {
         prefs(context).edit()
             .putInt(KEY_PORT, port.coerceIn(1024, 65534))
@@ -183,11 +242,14 @@ object ProxyConfig {
             .putBoolean(KEY_AUTO_BOOT, autoBoot)
             .putBoolean(KEY_KILL_SWITCH, killSwitch)
             .putBoolean(KEY_DIRECT_SOCKET, directSocketBypass)
+            .putBoolean(KEY_SMART_FAILOVER, smartFailover)
+            .putBoolean(KEY_DATA_SAVER, dataSaver)
+            .putBoolean(KEY_THREAT_GUARD, threatGuard)
             .putBoolean(KEY_AUTH_ENABLED, authEnabled)
             .putString(KEY_USERNAME, username)
-            .putString(KEY_PASSWORD, password)
+            .putString(KEY_PASSWORD, SecretVault.encrypt(password))
             .putInt(KEY_ANOMALY_KB, anomalyThresholdKb.coerceIn(128, 100000))
-            .putString(KEY_GEMINI_KEY, geminiApiKey.trim())
+            .putString(KEY_GEMINI_KEY, SecretVault.encrypt(geminiApiKey.trim()))
             .apply()
     }
 
@@ -206,7 +268,6 @@ object ProxyConfig {
                 }
             }
         }
-        // Fallback: inspect active virtual tunnel interfaces (tun, ppp, wg, utun, tap)
         return try {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return false
             while (interfaces.hasMoreElements()) {
