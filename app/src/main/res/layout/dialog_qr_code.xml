@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:id="@+id/qrDialogRoot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
+        android:padding="20dp">
+
+        <TextView
+            android:id="@+id/tvQrTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/qr_dialog_title"
+            android:textColor="#FFFFFF"
+            android:textSize="19sp"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:layout_marginBottom="4dp" />
+
+        <TextView
+            android:id="@+id/tvQrSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/qr_desc_setup"
+            android:textColor="#8E8E93"
+            android:textSize="12sp"
+            android:gravity="center"
+            android:layout_marginBottom="14dp" />
+
+        <!-- 4 Switchable QR Modes (Easy D-Pad Left/Right on Android TV) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:id="@+id/btnQrTabSetup"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:text="@string/qr_tab_setup"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:layout_marginEnd="3dp" />
+
+            <TextView
+                android:id="@+id/btnQrTabPac"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:text="@string/qr_tab_pac"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:layout_marginHorizontal="3dp" />
+
+            <TextView
+                android:id="@+id/btnQrTabHttp"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:text="@string/qr_tab_http"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:layout_marginHorizontal="3dp" />
+
+            <TextView
+                android:id="@+id/btnQrTabSocks"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:text="@string/qr_tab_socks"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:layout_marginStart="3dp" />
+        </LinearLayout>
+
+        <!-- High-Contrast White Quiet-Zone Container for Effortless TV-to-Phone Scanning -->
+        <FrameLayout
+            android:id="@+id/qrFrameContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:layout_marginBottom="14dp">
+
+            <ImageView
+                android:id="@+id/ivQrBitmap"
+                android:layout_width="224dp"
+                android:layout_height="224dp"
+                android:scaleType="fitCenter"
+                android:contentDescription="@string/qr_dialog_title" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tvQrPayload"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_input_dark"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:typeface="monospace"
+            android:gravity="center"
+            android:textIsSelectable="true"
+            android:layout_marginBottom="6dp" />
+
+        <TextView
+            android:id="@+id/tvQrAuthNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/qr_auth_included"
+            android:textColor="#FFB300"
+            android:textSize="11sp"
+            android:gravity="center"
+            android:visibility="gone"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Copy & Close Action Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="8dp">
+
+            <TextView
+                android:id="@+id/btnQrCopy"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:text="@string/qr_btn_copy"
+                android:textColor="#000000"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:layout_marginEnd="6dp" />
+
+            <TextView
+                android:id="@+id/btnQrClose"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:text="@string/qr_btn_close"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:layout_marginStart="6dp" />
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>

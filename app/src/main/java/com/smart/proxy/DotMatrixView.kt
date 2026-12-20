@@ -5,8 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -19,7 +22,12 @@ class DotMatrixView @JvmOverloads constructor(
     private val rows = 11
     private var isConnected = false
     private var countryCode: String = ""
+    private var flagStyle: String = ProxyConfig.FLAG_STYLE_WAVE3D
+    private var accentColor: Int = Color.parseColor(ProxyConfig.ACCENT_LIME)
+    private var speedBps: Long = 0L
+
     private var phase = 0f
+    private var lastFrameMs = 0L
 
     private var cachedFlagCode: String = ""
     private var flagGrid: Array<IntArray>? = null
@@ -32,11 +40,30 @@ class DotMatrixView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    fun setState(connected: Boolean, detectedCountryCode: String?) {
-        val code = (detectedCountryCode ?: "").uppercase()
+    fun setAccentColor(color: Int) {
+        if (accentColor != color) {
+            accentColor = color
+            if (cachedFlagCode.isNotEmpty() && !isBuiltInFlag(cachedFlagCode)) {
+                flagGrid = buildFlagMatrix(cachedFlagCode)
+            }
+            invalidate()
+        }
+    }
+
+    fun setFlagStyle(style: String) {
+        if (flagStyle != style) {
+            flagStyle = style
+            lastFrameMs = 0L
+            invalidate()
+        }
+    }
+
+    fun setState(connected: Boolean, detectedCountryCode: String?, currentSpeedBps: Long = 0L) {
+        val code = (detectedCountryCode ?: "").uppercase(Locale.US)
         val changed = (isConnected != connected) || (countryCode != code)
         isConnected = connected
         countryCode = code
+        speedBps = currentSpeedBps.coerceAtLeast(0L)
 
         if (connected && code.length == 2 && code != cachedFlagCode) {
             cachedFlagCode = code
@@ -44,14 +71,20 @@ class DotMatrixView @JvmOverloads constructor(
         } else if (!connected) {
             cachedFlagCode = ""
             flagGrid = null
+            lastFrameMs = 0L
         }
 
-        if (changed) {
-            invalidate()
-        } else if (connected) {
-            phase += 0.35f
+        if (changed || (connected && flagStyle != ProxyConfig.FLAG_STYLE_STATIC)) {
             invalidate()
         }
+    }
+
+    private fun shouldAnimateContinuously(): Boolean {
+        return isConnected &&
+            flagStyle != ProxyConfig.FLAG_STYLE_STATIC &&
+            isAttachedToWindow &&
+            windowVisibility == VISIBLE &&
+            visibility == VISIBLE
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -60,48 +93,113 @@ class DotMatrixView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val padX = w * 0.05f
-        val padY = h * 0.08f
+        val now = SystemClock.uptimeMillis()
+        if (shouldAnimateContinuously()) {
+            val dtSec = if (lastFrameMs == 0L) 0.033f else ((now - lastFrameMs).coerceIn(8L, 100L) / 1000f)
+            lastFrameMs = now
+            // Smoothly accelerate wave slightly with live throughput
+            val speedBoost = (speedBps / (1024f * 1024f)).coerceIn(0f, 1.8f)
+            phase += dtSec * (2.6f + speedBoost * 1.4f)
+            if (phase > 6283f) phase -= 6283f
+        } else {
+            lastFrameMs = 0L
+        }
+
+        val padX = w * 0.06f
+        val padY = h * 0.11f
         val stepX = (w - 2 * padX) / (cols - 1)
         val stepY = (h - 2 * padY) / (rows - 1)
-        val radius = (minOf(stepX, stepY) * 0.31f).coerceAtLeast(3f)
+        val baseRadius = (minOf(stepX, stepY) * 0.31f).coerceAtLeast(3f)
 
         val centerX = (cols - 1) / 2f
         val centerY = (rows - 1) / 2f
         val grid = flagGrid
 
+        val isWave3d = flagStyle == ProxyConfig.FLAG_STYLE_WAVE3D
+        val isStatic = flagStyle == ProxyConfig.FLAG_STYLE_STATIC
+        val waveAmpY = stepY * 0.34f
+
         for (r in 0 until rows) {
             for (c in 0 until cols) {
-                val x = padX + c * stepX
-                val y = padY + r * stepY
+                val baseX = padX + c * stepX
+                val baseY = padY + r * stepY
 
                 if (!isConnected) {
-                    canvas.drawCircle(x, y, radius, dimPaint)
+                    canvas.drawCircle(baseX, baseY, baseRadius, dimPaint)
                 } else if (grid != null) {
                     val baseColor = grid[r][c]
                     if (baseColor == 0) {
-                        canvas.drawCircle(x, y, radius, dimPaint)
-                    } else {
-                        val shimmer = (sin(c * 0.35 - phase) * 18).toInt()
+                        canvas.drawCircle(baseX, baseY, baseRadius, dimPaint)
+                    } else if (isStatic) {
                         dotPaint.color = baseColor
-                        dotPaint.alpha = (232 + shimmer).coerceIn(190, 255)
-                        canvas.drawCircle(x, y, radius, dotPaint)
+                        dotPaint.alpha = 245
+                        canvas.drawCircle(baseX, baseY, baseRadius, dotPaint)
+                    } else if (isWave3d) {
+                        val angle = c * 0.36f + r * 0.18f - phase
+                        val wave = sin(angle.toDouble()).toFloat()
+                        val depth = cos(angle.toDouble()).toFloat()
+                        // Anchor left flagpole side slightly more than free-flying right edge
+                        val clothFactor = 0.35f + 0.65f * (c.toFloat() / (cols - 1))
+                        val drawY = baseY + wave * waveAmpY * clothFactor
+                        val drawX = baseX + depth * (stepX * 0.08f) * clothFactor
+                        val r3d = baseRadius * (1f + 0.18f * depth * clothFactor)
+
+                        dotPaint.color = shadeColor(baseColor, 1f + 0.22f * depth * clothFactor)
+                        dotPaint.alpha = (228 + (depth * 27f).toInt()).coerceIn(175, 255)
+                        canvas.drawCircle(drawX, drawY, r3d, dotPaint)
+                    } else {
+                        // Classic matrix shimmer
+                        val shimmer = (sin(c * 0.35 - phase) * 24).toInt()
+                        dotPaint.color = baseColor
+                        dotPaint.alpha = (230 + shimmer).coerceIn(185, 255)
+                        canvas.drawCircle(baseX, baseY, baseRadius, dotPaint)
                     }
                 } else {
                     val dx = (c - centerX) / centerX
                     val dy = (r - centerY) / centerY
                     val dist = sqrt(dx * dx + dy * dy)
-                    val wave = sin(dist * 5.0 - phase)
-                    if (wave > 0.15) {
-                        dotPaint.color = Color.parseColor("#C6FF00")
-                        dotPaint.alpha = (110 + (wave * 145).toInt()).coerceIn(90, 255)
-                        canvas.drawCircle(x, y, radius, dotPaint)
+                    if (isStatic) {
+                        if (dist < 0.72f) {
+                            dotPaint.color = accentColor
+                            dotPaint.alpha = (235 - (dist * 140).toInt()).coerceIn(100, 255)
+                            canvas.drawCircle(baseX, baseY, baseRadius, dotPaint)
+                        } else {
+                            canvas.drawCircle(baseX, baseY, baseRadius, dimPaint)
+                        }
                     } else {
-                        canvas.drawCircle(x, y, radius, dimPaint)
+                        val wave = sin(dist * 5.0 - phase)
+                        if (wave > 0.15) {
+                            dotPaint.color = accentColor
+                            val radiusScale = if (isWave3d) (0.9f + 0.22f * wave.toFloat()) else 1f
+                            dotPaint.alpha = (110 + (wave * 145).toInt()).coerceIn(90, 255)
+                            canvas.drawCircle(baseX, baseY, baseRadius * radiusScale, dotPaint)
+                        } else {
+                            canvas.drawCircle(baseX, baseY, baseRadius, dimPaint)
+                        }
                     }
                 }
             }
         }
+
+        if (shouldAnimateContinuously()) {
+            postInvalidateDelayed(33L)
+        }
+    }
+
+    private fun shadeColor(color: Int, brightness: Float): Int {
+        val r = (Color.red(color) * brightness).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * brightness).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * brightness).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
+    private fun isBuiltInFlag(code: String): Boolean {
+        return code in setOf(
+            "IE", "FR", "IT", "BE", "RO", "TD", "MD", "NG", "PE", "MX",
+            "DE", "NL", "LU", "RU", "AT", "HU", "BG", "EE", "LT", "ES",
+            "IR", "IN", "UA", "PL", "ID", "MC", "SG", "US", "GB", "UK",
+            "CH", "CA", "JP", "TR", "SE", "FI", "NO", "DK", "AE", "CZ", "BR"
+        )
     }
 
     private fun buildFlagMatrix(code: String): Array<IntArray> {
@@ -246,7 +344,7 @@ class DotMatrixView @JvmOverloads constructor(
     }
 
     private fun rasterizeFlagEmoji(code: String): Array<IntArray> {
-        val g = Array(rows) { IntArray(cols) { Color.parseColor("#C6FF00") } }
+        val g = Array(rows) { IntArray(cols) { accentColor } }
         return try {
             val emoji = GeoIpDetector.countryCodeToFlag(code)
             val bmpW = 64; val bmpH = 40

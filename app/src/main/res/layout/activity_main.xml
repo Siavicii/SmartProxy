@@ -33,7 +33,9 @@
             android:id="@+id/btnQuickLang"
             android:layout_width="38dp"
             android:layout_height="38dp"
-            android:background="@drawable/bg_circle_btn"
+            android:background="@drawable/bg_tv_focus_circle"
+            android:focusable="true"
+            android:clickable="true"
             android:text="EN"
             android:textColor="#FFFFFF"
             android:textSize="12sp"
@@ -45,7 +47,9 @@
             android:id="@+id/btnInfo"
             android:layout_width="38dp"
             android:layout_height="38dp"
-            android:background="@drawable/bg_circle_btn"
+            android:background="@drawable/bg_tv_focus_circle"
+            android:focusable="true"
+            android:clickable="true"
             android:text="i"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
@@ -93,9 +97,12 @@
                     android:id="@+id/rowLocation"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/bg_tv_focus_card"
+                    android:focusable="true"
+                    android:clickable="true"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:paddingVertical="8dp"
+                    android:padding="10dp"
                     android:layout_marginBottom="12dp">
 
                     <TextView
@@ -145,7 +152,9 @@
                     android:id="@+id/btnConnectPill"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:background="@drawable/bg_connect_pill"
+                    android:background="@drawable/bg_tv_focus_pill"
+                    android:focusable="true"
+                    android:clickable="true"
                     android:orientation="horizontal"
                     android:gravity="center"
                     android:layout_marginBottom="12dp">
@@ -166,7 +175,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Quick Copy Row (HTTP/SOCKS5, PAC, Windows Setup) -->
+                <!-- Quick Copy Row -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -176,9 +185,11 @@
                     <TextView
                         android:id="@+id/btnCopyProxy"
                         android:layout_width="0dp"
-                        android:layout_height="38dp"
+                        android:layout_height="40dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_dark_card"
+                        android:background="@drawable/bg_tv_focus_card"
+                        android:focusable="true"
+                        android:clickable="true"
                         android:text="@string/copy_proxy"
                         android:textColor="#CCCCCC"
                         android:textSize="11sp"
@@ -188,9 +199,11 @@
                     <TextView
                         android:id="@+id/btnCopyPac"
                         android:layout_width="0dp"
-                        android:layout_height="38dp"
+                        android:layout_height="40dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_dark_card"
+                        android:background="@drawable/bg_tv_focus_card"
+                        android:focusable="true"
+                        android:clickable="true"
                         android:text="@string/copy_pac"
                         android:textColor="#C6FF00"
                         android:textSize="11sp"
@@ -200,14 +213,46 @@
                     <TextView
                         android:id="@+id/btnCopySetup"
                         android:layout_width="0dp"
-                        android:layout_height="38dp"
+                        android:layout_height="40dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_dark_card"
+                        android:background="@drawable/bg_tv_focus_card"
+                        android:focusable="true"
+                        android:clickable="true"
                         android:text="@string/copy_setup"
                         android:textColor="#64B5F6"
                         android:textSize="11sp"
                         android:gravity="center"
                         android:layout_marginStart="4dp" />
+                </LinearLayout>
+
+
+                <!-- Quick QR Code Button -->
+                <LinearLayout
+                    android:id="@+id/btnShowQr"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_tv_focus_card"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:layout_marginBottom="12dp">
+
+                    <ImageView
+                        android:id="@+id/ivShowQr"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:src="@drawable/ic_qr_code"
+                        android:layout_marginEnd="8dp" />
+
+                    <TextView
+                        android:id="@+id/tvShowQr"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/btn_show_qr"
+                        android:textColor="#C6FF00"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <!-- Download & Upload Cards -->
@@ -292,7 +337,7 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Connected Devices Card with Block/Unblock -->
+                <!-- Connected Devices Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -363,7 +408,7 @@
                         android:id="@+id/etDirectDomain"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="12dp"
                         android:hint="@string/direct_bypass_hint"
                         android:textColor="#FFFFFF"
@@ -401,7 +446,7 @@
                         android:id="@+id/etNlRule"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="12dp"
                         android:minLines="2"
                         android:hint="@string/nl_rule_hint"
@@ -427,7 +472,6 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
-                <!-- Removable Domain Chips -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -437,6 +481,7 @@
                     android:layout_marginBottom="12dp">
 
                     <TextView
+                        android:id="@+id/tvDirectBypassHeader"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/active_direct_label"
@@ -479,7 +524,6 @@
                         android:textColor="#FFFFFF" />
                 </LinearLayout>
 
-                <!-- Live Request Log Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -558,6 +602,8 @@
                         android:id="@+id/switchKillSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:background="@drawable/bg_tv_focus_card"
+                        android:paddingHorizontal="10dp"
                         android:text="@string/switch_kill_switch"
                         android:textColor="#FFFFFF"
                         android:layout_marginBottom="8dp" />
@@ -566,6 +612,8 @@
                         android:id="@+id/switchDirectSocket"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:background="@drawable/bg_tv_focus_card"
+                        android:paddingHorizontal="10dp"
                         android:text="@string/switch_direct_socket"
                         android:textColor="#FFFFFF"
                         android:layout_marginBottom="8dp" />
@@ -574,6 +622,8 @@
                         android:id="@+id/switchAuth"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:background="@drawable/bg_tv_focus_card"
+                        android:paddingHorizontal="10dp"
                         android:text="@string/switch_auth"
                         android:textColor="#FFFFFF"
                         android:layout_marginBottom="8dp" />
@@ -582,7 +632,7 @@
                         android:id="@+id/etUsername"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="10dp"
                         android:hint="@string/hint_username"
                         android:textColor="#FFFFFF"
@@ -593,7 +643,7 @@
                         android:id="@+id/etPassword"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="10dp"
                         android:hint="@string/hint_password"
                         android:inputType="textPassword"
@@ -695,10 +745,145 @@
                             android:layout_marginStart="6dp" />
                     </LinearLayout>
 
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/label_flag_style"
+                        android:textColor="#8E8E93"
+                        android:textSize="12sp"
+                        android:layout_marginBottom="6dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="12dp">
+
+                        <TextView
+                            android:id="@+id/btnStyleWave3d"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:text="@string/style_wave3d"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:layout_marginEnd="4dp" />
+
+                        <TextView
+                            android:id="@+id/btnStyleClassic"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:text="@string/style_classic"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:layout_marginHorizontal="4dp" />
+
+                        <TextView
+                            android:id="@+id/btnStyleStatic"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:text="@string/style_static"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:layout_marginStart="4dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/label_accent_color"
+                        android:textColor="#8E8E93"
+                        android:textSize="12sp"
+                        android:layout_marginBottom="8dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginBottom="14dp">
+
+                        <TextView
+                            android:id="@+id/swatchLime"
+                            android:layout_width="38dp"
+                            android:layout_height="38dp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:textColor="#000000"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:layout_marginEnd="10dp" />
+
+                        <TextView
+                            android:id="@+id/swatchCyan"
+                            android:layout_width="38dp"
+                            android:layout_height="38dp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:textColor="#000000"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:layout_marginEnd="10dp" />
+
+                        <TextView
+                            android:id="@+id/swatchPurple"
+                            android:layout_width="38dp"
+                            android:layout_height="38dp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:textColor="#000000"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:layout_marginEnd="10dp" />
+
+                        <TextView
+                            android:id="@+id/swatchAmber"
+                            android:layout_width="38dp"
+                            android:layout_height="38dp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:textColor="#000000"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:layout_marginEnd="10dp" />
+
+                        <TextView
+                            android:id="@+id/swatchRed"
+                            android:layout_width="38dp"
+                            android:layout_height="38dp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:gravity="center"
+                            android:textColor="#000000"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchAutoBoot"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:background="@drawable/bg_tv_focus_card"
+                        android:paddingHorizontal="10dp"
                         android:text="@string/switch_auto_boot"
                         android:textColor="#FFFFFF"
                         android:layout_marginBottom="12dp" />
@@ -715,7 +900,7 @@
                         android:id="@+id/etPort"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="10dp"
                         android:inputType="number"
                         android:textColor="#FFFFFF"
@@ -733,7 +918,7 @@
                         android:id="@+id/etSpeedLimit"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="10dp"
                         android:inputType="number"
                         android:textColor="#FFFFFF"
@@ -751,7 +936,7 @@
                         android:id="@+id/etAnomalyThreshold"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="10dp"
                         android:inputType="number"
                         android:textColor="#FFFFFF"
@@ -769,7 +954,7 @@
                         android:id="@+id/etGeminiKey"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_input_dark"
+                        android:background="@drawable/bg_tv_focus_input"
                         android:padding="10dp"
                         android:hint="AIza..."
                         android:textColor="#FFFFFF"
@@ -825,7 +1010,9 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_nav_active_pill">
+            android:focusable="true"
+            android:clickable="true"
+            android:background="@drawable/bg_tv_focus_nav_active">
             <ImageView
                 android:id="@+id/ivNavHome"
                 android:layout_width="22dp"
@@ -838,7 +1025,10 @@
             android:id="@+id/navRules"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:focusable="true"
+            android:clickable="true"
+            android:background="@drawable/bg_tv_focus_nav">
             <ImageView
                 android:id="@+id/ivNavRules"
                 android:layout_width="22dp"
@@ -851,7 +1041,10 @@
             android:id="@+id/navSecurity"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:focusable="true"
+            android:clickable="true"
+            android:background="@drawable/bg_tv_focus_nav">
             <ImageView
                 android:id="@+id/ivNavSecurity"
                 android:layout_width="22dp"
@@ -864,7 +1057,10 @@
             android:id="@+id/navSettings"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:focusable="true"
+            android:clickable="true"
+            android:background="@drawable/bg_tv_focus_nav">
             <ImageView
                 android:id="@+id/ivNavSettings"
                 android:layout_width="22dp"

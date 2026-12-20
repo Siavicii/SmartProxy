@@ -7,6 +7,10 @@ on:
       - 'v*'
   workflow_dispatch:
 
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -40,18 +44,18 @@ jobs:
           echo "version_name=${VERSION_NAME}" >> $GITHUB_OUTPUT
           echo "tag_name=${TAG_NAME}" >> $GITHUB_OUTPUT
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+      - name: Build Signed Release APK
+        run: gradle assembleRelease
 
       - name: Rename APK with version
         run: |
-          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/SmartProxy-${{ steps.version.outputs.tag_name }}.apk"
+          mv app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/SmartProxy-${{ steps.version.outputs.tag_name }}.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SmartProxy-${{ steps.version.outputs.tag_name }}-apk
-          path: app/build/outputs/apk/debug/SmartProxy-${{ steps.version.outputs.tag_name }}.apk
+          path: app/build/outputs/apk/release/SmartProxy-${{ steps.version.outputs.tag_name }}.apk
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'push'
@@ -59,7 +63,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag_name }}
           name: Smart Proxy ${{ steps.version.outputs.tag_name }}
-          files: app/build/outputs/apk/debug/SmartProxy-${{ steps.version.outputs.tag_name }}.apk
+          files: app/build/outputs/apk/release/SmartProxy-${{ steps.version.outputs.tag_name }}.apk
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

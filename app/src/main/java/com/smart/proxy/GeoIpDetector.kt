@@ -5,6 +5,8 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 object GeoIpDetector {
 
@@ -19,18 +21,30 @@ object GeoIpDetector {
     @Volatile
     var lastDetected: GeoInfo? = null
 
+    private val detectingLock = AtomicBoolean(false)
+
+    val isDetecting: Boolean
+        get() = detectingLock.get()
+
     fun detect(): GeoInfo? {
-        val primary = fetchFromIpWhoIs()
-        if (primary != null) {
-            lastDetected = primary
-            return primary
+        if (!detectingLock.compareAndSet(false, true)) {
+            return lastDetected
         }
-        val fallback = fetchFromIpApi()
-        if (fallback != null) {
-            lastDetected = fallback
-            return fallback
+        try {
+            val primary = fetchFromIpWhoIs()
+            if (primary != null) {
+                lastDetected = primary
+                return primary
+            }
+            val fallback = fetchFromIpApi()
+            if (fallback != null) {
+                lastDetected = fallback
+                return fallback
+            }
+            return lastDetected
+        } finally {
+            detectingLock.set(false)
         }
-        return lastDetected
     }
 
     private fun fetchFromIpWhoIs(): GeoInfo? {
@@ -39,16 +53,17 @@ object GeoIpDetector {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "SmartProxy/1.5")
+                setRequestProperty("User-Agent", "SmartProxy/1.9.0")
             }
             if (conn.responseCode !in 200..299) return null
-            val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             val json = JSONObject(body)
             if (!json.optBoolean("success", true)) return null
-            val cc = json.optString("country_code", "").uppercase()
+            val cc = json.optString("country_code", "").uppercase(Locale.US)
             val country = json.optString("country", "Unknown")
             val city = json.optString("city", "")
             val ip = json.optString("ip", "")
+            if (ip.isEmpty()) return null
             GeoInfo(ip, country, cc, city, countryCodeToFlag(cc))
         } catch (_: Exception) {
             null
@@ -61,12 +76,12 @@ object GeoIpDetector {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "SmartProxy/1.5")
+                setRequestProperty("User-Agent", "SmartProxy/1.9.0")
             }
             if (conn.responseCode !in 200..299) return null
-            val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             val json = JSONObject(body)
-            val cc = json.optString("country_code", "").uppercase()
+            val cc = json.optString("country_code", "").uppercase(Locale.US)
             val country = json.optString("country_name", "Unknown")
             val city = json.optString("city", "")
             val ip = json.optString("ip", "")
@@ -78,9 +93,10 @@ object GeoIpDetector {
     }
 
     fun countryCodeToFlag(code: String): String {
-        if (code.length != 2) return "🌐"
-        val first = Character.codePointAt(code, 0) - 0x41 + 0x1F1E6
-        val second = Character.codePointAt(code, 1) - 0x41 + 0x1F1E6
+        val clean = code.uppercase(Locale.US)
+        if (clean.length != 2 || clean[0] !in 'A'..'Z' || clean[1] !in 'A'..'Z') return "🌐"
+        val first = Character.codePointAt(clean, 0) - 0x41 + 0x1F1E6
+        val second = Character.codePointAt(clean, 1) - 0x41 + 0x1F1E6
         return String(Character.toChars(first)) + String(Character.toChars(second))
     }
 }

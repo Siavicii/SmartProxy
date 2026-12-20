@@ -7,10 +7,14 @@ import androidx.core.content.ContextCompat
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        val action = intent.action ?: return
+        if (action == Intent.ACTION_BOOT_COMPLETED || action == "android.intent.action.QUICKBOOT_POWERON") {
             if (ProxyConfig.isAutoStartOnBoot(context)) {
-                val serviceIntent = Intent(context, ProxyService::class.java)
-                ContextCompat.startForegroundService(context, serviceIntent)
+                try {
+                    val serviceIntent = Intent(context, ProxyService::class.java)
+                    ContextCompat.startForegroundService(context, serviceIntent)
+                } catch (_: Exception) {
+                }
             }
         }
     }

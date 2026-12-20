@@ -1,9 +1,12 @@
 package com.smart.proxy
 
 import android.content.Context
+import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Locale
@@ -25,6 +28,18 @@ object ProxyConfig {
     private const val KEY_DIRECT_DOMAINS = "direct_domains"
     private const val KEY_PROXY_DOMAINS = "proxy_domains"
     private const val KEY_NL_RULE = "nl_rule_text"
+    private const val KEY_FLAG_STYLE = "flag_display_style"
+    private const val KEY_ACCENT_HEX = "accent_color_hex"
+
+    const val ACCENT_LIME = "#C6FF00"
+    const val ACCENT_CYAN = "#00E5FF"
+    const val ACCENT_PURPLE = "#B388FF"
+    const val ACCENT_AMBER = "#FFB300"
+    const val ACCENT_RED = "#FF5252"
+
+    const val FLAG_STYLE_WAVE3D = "wave3d"
+    const val FLAG_STYLE_CLASSIC = "classic"
+    const val FLAG_STYLE_STATIC = "static"
 
     private val defaultDirectDomains = setOf(
         ".ir", ".local", ".lan", ".intranet",
@@ -57,10 +72,47 @@ object ProxyConfig {
 
     fun getGeminiApiKey(context: Context): String = prefs(context).getString(KEY_GEMINI_KEY, "") ?: ""
 
-    fun getGeminiModel(context: Context): String = prefs(context).getString(KEY_GEMINI_MODEL, "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite"
+    fun getGeminiModel(context: Context): String =
+        prefs(context).getString(KEY_GEMINI_MODEL, "gemini-2.5-flash") ?: "gemini-2.5-flash"
 
     fun setGeminiModel(context: Context, model: String) {
         prefs(context).edit().putString(KEY_GEMINI_MODEL, model).apply()
+    }
+
+    fun getFlagStyle(context: Context): String =
+        prefs(context).getString(KEY_FLAG_STYLE, FLAG_STYLE_WAVE3D) ?: FLAG_STYLE_WAVE3D
+
+    fun setFlagStyle(context: Context, style: String) {
+        prefs(context).edit().putString(KEY_FLAG_STYLE, style).apply()
+    }
+
+    fun getAccentColorHex(context: Context): String =
+        prefs(context).getString(KEY_ACCENT_HEX, ACCENT_LIME) ?: ACCENT_LIME
+
+    fun setAccentColorHex(context: Context, hex: String) {
+        prefs(context).edit().putString(KEY_ACCENT_HEX, hex).apply()
+    }
+
+    fun getAccentColorInt(context: Context): Int {
+        return try {
+            Color.parseColor(getAccentColorHex(context))
+        } catch (_: Exception) {
+            Color.parseColor(ACCENT_LIME)
+        }
+    }
+
+    fun isPersianLocale(context: Context): Boolean {
+        val appLocales = AppCompatDelegate.getApplicationLocales()
+        if (!appLocales.isEmpty) {
+            return appLocales[0]?.language == "fa"
+        }
+        val cfgLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            context.resources.configuration.locales[0]
+        } else {
+            @Suppress("DEPRECATION")
+            context.resources.configuration.locale
+        }
+        return (cfgLocale?.language ?: Locale.getDefault().language) == "fa"
     }
 
     fun getAutoStopHour(context: Context): Int = prefs(context).getInt(KEY_AUTO_STOP_HOUR, -1)
@@ -146,6 +198,7 @@ object ProxyConfig {
     fun isVpnActive(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm != null) {
+            @Suppress("DEPRECATION")
             for (network in cm.allNetworks) {
                 val caps = cm.getNetworkCapabilities(network) ?: continue
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
@@ -176,6 +229,7 @@ object ProxyConfig {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return null
         var cellularFallback: Network? = null
+        @Suppress("DEPRECATION")
         for (network in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(network) ?: continue
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
@@ -192,15 +246,33 @@ object ProxyConfig {
         return cellularFallback
     }
 
+    fun isRfc1918PrivateIpv4(ip: String): Boolean {
+        val parts = ip.split(".")
+        if (parts.size != 4) return false
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        val c = parts[2].toIntOrNull() ?: return false
+        val d = parts[3].toIntOrNull() ?: return false
+        if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+        return a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
+    }
+
     fun getLocalHotspotIp(): String? {
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            var tetherIp: String? = null
+            var lanIp: String? = null
             var fallbackIp: String? = null
+
             while (interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
                 val name = iface.name.lowercase(Locale.US)
-                if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("wg") || name.startsWith("rmnet")) {
+                if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("wg") ||
+                    name.startsWith("utun") || name.startsWith("tap") || name.startsWith("clat") ||
+                    name.startsWith("dummy") || name.contains("rmnet") || name.contains("ccmni") ||
+                    name.contains("pdp")
+                ) {
                     continue
                 }
                 val addresses = iface.inetAddresses
@@ -208,18 +280,51 @@ object ProxyConfig {
                     val addr = addresses.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress ?: continue
-                        if (name.contains("ap") || name.contains("swlan") || name.contains("softap")) {
-                            return ip
-                        }
-                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
-                            fallbackIp = ip
+                        if (!isRfc1918PrivateIpv4(ip)) continue
+
+                        when {
+                            name.contains("ap") || name.contains("swlan") || name.contains("softap") ||
+                                name.startsWith("rndis") || name.startsWith("usb") || name == "wlan1" -> {
+                                tetherIp = ip
+                            }
+                            name.startsWith("eth") || name.startsWith("wlan") -> {
+                                if (lanIp == null) lanIp = ip
+                            }
+                            else -> {
+                                if (fallbackIp == null) fallbackIp = ip
+                            }
                         }
                     }
                 }
             }
-            return fallbackIp
+            return tetherIp ?: lanIp ?: fallbackIp
         } catch (_: Exception) {
             return null
+        }
+    }
+
+    fun isSelfProxyTarget(host: String, port: Int, httpPort: Int, socksPort: Int): Boolean {
+        if (port != httpPort && port != socksPort) return false
+        val clean = host.trim().removeSurrounding("[", "]").lowercase(Locale.US)
+        if (clean == "localhost" || clean == "127.0.0.1" || clean == "::1" || clean == "0.0.0.0") {
+            return true
+        }
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return false
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (!iface.isUp) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addrHost = addrs.nextElement().hostAddress
+                        ?.substringBefore("%")
+                        ?.lowercase(Locale.US)
+                    if (addrHost == clean) return true
+                }
+            }
+            false
+        } catch (_: Exception) {
+            false
         }
     }
 

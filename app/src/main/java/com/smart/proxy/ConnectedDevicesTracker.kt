@@ -1,6 +1,7 @@
 package com.smart.proxy
 
 import java.net.InetAddress
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -19,37 +20,50 @@ object ConnectedDevicesTracker {
         val activeConns: AtomicInteger = AtomicInteger(0),
         val totalBytes: AtomicLong = AtomicLong(0),
         @Volatile var lastSeenMs: Long = System.currentTimeMillis()
-    )
+    ) {
+        internal val rateLock = Any()
+        internal var windowStartMs: Long = System.currentTimeMillis()
+        internal var bytesInWindow: Long = 0L
+    }
+
+    val revision = AtomicLong(0)
 
     private val devices = ConcurrentHashMap<String, DeviceInfo>()
-    private val blockedIps = ConcurrentHashMap.newKeySet<String>()
+    private val blockedIps: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
     private val dnsExecutor = Executors.newCachedThreadPool()
 
     fun isBlocked(ip: String): Boolean = blockedIps.contains(ip)
 
     fun toggleBlock(ip: String): Boolean {
-        return if (blockedIps.contains(ip)) {
+        val nowBlocked = if (blockedIps.contains(ip)) {
             blockedIps.remove(ip)
             false
         } else {
             blockedIps.add(ip)
             true
         }
+        revision.incrementAndGet()
+        return nowBlocked
     }
 
     fun onConnectionOpened(ip: String): DeviceInfo {
-        val isNew = !devices.containsKey(ip)
-        val info = devices.getOrPut(ip) { DeviceInfo(ip = ip) }
+        var created = false
+        val info = devices.getOrPut(ip) {
+            created = true
+            DeviceInfo(ip = ip)
+        }
         info.activeConns.incrementAndGet()
         info.lastSeenMs = System.currentTimeMillis()
+        revision.incrementAndGet()
 
-        if (isNew) {
+        if (created) {
             dnsExecutor.execute {
                 try {
                     val addr = InetAddress.getByName(ip)
                     val resolved = addr.canonicalHostName
                     if (!resolved.isNullOrBlank() && resolved != ip) {
                         info.hostname = resolved.substringBefore(".local").substringBefore(".lan")
+                        revision.incrementAndGet()
                     }
                 } catch (_: Exception) {}
             }
@@ -62,6 +76,7 @@ object ConnectedDevicesTracker {
             val v = it.activeConns.decrementAndGet()
             if (v < 0) it.activeConns.set(0)
             it.lastSeenMs = System.currentTimeMillis()
+            revision.incrementAndGet()
         }
     }
 
@@ -72,11 +87,46 @@ object ConnectedDevicesTracker {
         }
     }
 
+    /**
+     * Enforces aggregate per-device speed limit (in KB/s) across all parallel sockets from the same IP.
+     */
+    fun throttleDeviceIfNeeded(ip: String, bytesTransferred: Int, limitKbPerSec: Int) {
+        if (limitKbPerSec <= 0 || bytesTransferred <= 0) return
+        val info = devices[ip] ?: return
+        val limitBytes = limitKbPerSec * 1024L
+        var sleepMs = 0L
+
+        synchronized(info.rateLock) {
+            val now = System.currentTimeMillis()
+            val elapsed = now - info.windowStartMs
+            if (elapsed >= 1000L) {
+                info.windowStartMs = now
+                info.bytesInWindow = bytesTransferred.toLong()
+            } else {
+                info.bytesInWindow += bytesTransferred
+                if (info.bytesInWindow >= limitBytes) {
+                    sleepMs = (1000L - elapsed).coerceIn(10L, 1000L)
+                    info.windowStartMs = now + sleepMs
+                    info.bytesInWindow = 0L
+                }
+            }
+        }
+
+        if (sleepMs > 0L) {
+            try {
+                Thread.sleep(sleepMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+    }
+
     fun updateFromUserAgent(ip: String, rawUa: String?) {
         if (rawUa.isNullOrBlank()) return
         val info = devices[ip] ?: return
         val ua = rawUa.trim()
         val lower = ua.lowercase(Locale.US)
+        var changed = false
 
         val browser = when {
             lower.contains("edg/") -> "Edge"
@@ -88,8 +138,13 @@ object ConnectedDevicesTracker {
             lower.contains("curl/") -> "cURL"
             else -> ""
         }
-        if (browser.isNotEmpty()) info.appOrBrowser = browser
+        if (browser.isNotEmpty() && info.appOrBrowser != browser) {
+            info.appOrBrowser = browser
+            changed = true
+        }
 
+        val prevType = info.deviceType
+        val prevModel = info.modelOrOs
         when {
             lower.contains("windows nt") -> {
                 info.icon = "💻"
@@ -128,6 +183,10 @@ object ConnectedDevicesTracker {
             }
             lower.contains("linux") -> { info.icon = "💻"; info.deviceType = "Linux PC"; info.modelOrOs = "Linux" }
         }
+
+        if (changed || info.deviceType != prevType || info.modelOrOs != prevModel) {
+            revision.incrementAndGet()
+        }
     }
 
     fun getDevicesSnapshot(): List<DeviceInfo> {
@@ -139,5 +198,6 @@ object ConnectedDevicesTracker {
 
     fun clear() {
         devices.clear()
+        revision.incrementAndGet()
     }
 }

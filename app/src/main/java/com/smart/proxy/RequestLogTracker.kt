@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.concurrent.atomic.AtomicLong
 
 object RequestLogTracker {
 
@@ -19,13 +20,18 @@ object RequestLogTracker {
         val clientIp: String
     )
 
+    val revision = AtomicLong(0)
+
     private val logs = ConcurrentLinkedDeque<LogEntry>()
-    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val timeFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+    }
 
     fun record(host: String, route: RouteType, protocol: String, clientIp: String) {
         if (host.isBlank()) return
+        val formattedTime = timeFmt.get()?.format(Date()) ?: ""
         val entry = LogEntry(
-            timeText = timeFmt.format(Date()),
+            timeText = formattedTime,
             host = host,
             route = route,
             protocol = protocol,
@@ -33,8 +39,9 @@ object RequestLogTracker {
         )
         logs.addFirst(entry)
         while (logs.size > 40) {
-            logs.removeLast()
+            logs.pollLast() ?: break
         }
+        revision.incrementAndGet()
     }
 
     fun getSnapshot(limit: Int = 20): List<LogEntry> {
@@ -43,5 +50,6 @@ object RequestLogTracker {
 
     fun clear() {
         logs.clear()
+        revision.incrementAndGet()
     }
 }

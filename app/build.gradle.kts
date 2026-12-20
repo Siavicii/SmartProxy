@@ -9,10 +9,14 @@ android {
 
     defaultConfig {
         applicationId = "com.smart.proxy"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.5.3"
+        versionCode = 13
+        versionName = "1.9.0"
+
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        }
     }
 
     signingConfigs {
@@ -53,4 +57,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("com.google.zxing:core:3.5.3")
 }

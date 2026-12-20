@@ -3,9 +3,11 @@ package com.smart.proxy
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -14,6 +16,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Base64
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -37,6 +40,8 @@ import java.util.concurrent.atomic.AtomicLong
 class ProxyService : Service() {
 
     companion object {
+        const val ACTION_STOP = "com.smart.proxy.ACTION_STOP"
+
         @Volatile
         var isRunning = false
         val activeConnections = AtomicInteger(0)
@@ -52,19 +57,34 @@ class ProxyService : Service() {
         var activeSocksPort: Int = 8081
     }
 
+    @Volatile
     private var httpServerSocket: ServerSocket? = null
+    @Volatile
     private var socksServerSocket: ServerSocket? = null
+    private var boundHttpPort: Int = -1
+    private var boundSocksPort: Int = -1
+    private val listenerGeneration = AtomicInteger(0)
+
     private val executor = Executors.newCachedThreadPool()
     private var statsScheduler: ScheduledExecutorService? = null
     private var vpnCallback: ConnectivityManager.NetworkCallback? = null
     private var lastDownBytes: Long = 0
     private var lastUpBytes: Long = 0
     private var tickCount = 0
+    private var lastAutoStopDayAndHour = -1
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        activePort = ProxyConfig.getPort(this)
-        activeSocksPort = ProxyConfig.getSocksPort(this)
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val configuredPort = ProxyConfig.getPort(this)
+        val configuredSocksPort = ProxyConfig.getSocksPort(this)
+        activePort = configuredPort
+        activeSocksPort = configuredSocksPort
         startForegroundNotification()
+
         if (!isRunning) {
             isRunning = true
             downloadBytes.set(0)
@@ -78,11 +98,27 @@ class ProxyService : Service() {
             RequestLogTracker.clear()
             registerUniversalVpnWatcher()
             startStatsLoop()
-            executor.execute { GeoIpDetector.detect() }
-            executor.execute { startHttpServer(activePort) }
-            executor.execute { startSocks5Server(activeSocksPort) }
+            executor.execute {
+                GeoIpDetector.detect()
+                updateNotification()
+            }
+            startListeners(configuredPort, configuredSocksPort)
+        } else if (configuredPort != boundHttpPort || configuredSocksPort != boundSocksPort) {
+            startListeners(configuredPort, configuredSocksPort)
+            updateNotification()
         }
         return START_STICKY
+    }
+
+    @Synchronized
+    private fun startListeners(httpPort: Int, socksPort: Int) {
+        val gen = listenerGeneration.incrementAndGet()
+        try { httpServerSocket?.close() } catch (_: Exception) {}
+        try { socksServerSocket?.close() } catch (_: Exception) {}
+        boundHttpPort = httpPort
+        boundSocksPort = socksPort
+        executor.execute { startHttpServer(httpPort, gen) }
+        executor.execute { startSocks5Server(socksPort, gen) }
     }
 
     private fun registerUniversalVpnWatcher() {
@@ -114,11 +150,16 @@ class ProxyService : Service() {
     private fun startStatsLoop() {
         statsScheduler?.shutdownNow()
         statsScheduler = Executors.newSingleThreadScheduledExecutor()
-        statsScheduler?.scheduleAtFixedRate({
+        var lastTickMs = android.os.SystemClock.elapsedRealtime()
+        statsScheduler?.scheduleWithFixedDelay({
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val dtSec = ((nowMs - lastTickMs).coerceAtLeast(250L)) / 1000.0
+            lastTickMs = nowMs
+
             val curDown = downloadBytes.get()
             val curUp = uploadBytes.get()
-            downloadSpeedBps = (curDown - lastDownBytes).coerceAtLeast(0)
-            uploadSpeedBps = (curUp - lastUpBytes).coerceAtLeast(0)
+            downloadSpeedBps = (((curDown - lastDownBytes).coerceAtLeast(0)) / dtSec).toLong()
+            uploadSpeedBps = (((curUp - lastUpBytes).coerceAtLeast(0)) / dtSec).toLong()
             lastDownBytes = curDown
             lastUpBytes = curUp
 
@@ -130,11 +171,16 @@ class ProxyService : Service() {
             updateNotification()
 
             tickCount++
-            if (tickCount % 30 == 0) {
+            if (tickCount % 20 == 0) {
                 val stopHour = ProxyConfig.getAutoStopHour(this)
                 if (stopHour in 0..23) {
                     val cal = Calendar.getInstance()
-                    if (cal.get(Calendar.HOUR_OF_DAY) == stopHour && cal.get(Calendar.MINUTE) == 0) {
+                    val key = cal.get(Calendar.DAY_OF_YEAR) * 100 + stopHour
+                    if (cal.get(Calendar.HOUR_OF_DAY) == stopHour &&
+                        cal.get(Calendar.MINUTE) == 0 &&
+                        lastAutoStopDayAndHour != key
+                    ) {
+                        lastAutoStopDayAndHour = key
                         stopSelf()
                     }
                 }
@@ -142,54 +188,85 @@ class ProxyService : Service() {
         }, 1, 1, TimeUnit.SECONDS)
     }
 
-    private fun startHttpServer(port: Int) {
+    private fun startHttpServer(port: Int, gen: Int) {
+        var server: ServerSocket? = null
         try {
-            httpServerSocket = ServerSocket().apply {
+            server = ServerSocket().apply {
                 reuseAddress = true
                 bind(InetSocketAddress(port))
             }
-            while (isRunning) {
-                val clientSocket = httpServerSocket?.accept() ?: break
+            httpServerSocket = server
+            while (isRunning && listenerGeneration.get() == gen) {
+                val clientSocket = server.accept()
                 executor.execute { handleHttpClient(clientSocket) }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (isRunning && listenerGeneration.get() == gen) {
+                SmartAiEngine.recordEvent(
+                    SmartAiEngine.ErrorType.CONNECT_FAIL,
+                    "HTTP:$port",
+                    e.message ?: "HTTP bind failed"
+                )
+                stopSelf()
+            }
         } finally {
-            isRunning = false
+            try { server?.close() } catch (_: Exception) {}
         }
     }
 
-    private fun startSocks5Server(port: Int) {
+    private fun startSocks5Server(port: Int, gen: Int) {
+        var server: ServerSocket? = null
         try {
-            socksServerSocket = ServerSocket().apply {
+            server = ServerSocket().apply {
                 reuseAddress = true
                 bind(InetSocketAddress(port))
             }
-            while (isRunning) {
-                val clientSocket = socksServerSocket?.accept() ?: break
+            socksServerSocket = server
+            while (isRunning && listenerGeneration.get() == gen) {
+                val clientSocket = server.accept()
                 executor.execute { handleSocks5Client(clientSocket) }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            if (isRunning && listenerGeneration.get() == gen) {
+                SmartAiEngine.recordEvent(
+                    SmartAiEngine.ErrorType.CONNECT_FAIL,
+                    "SOCKS5:$port",
+                    e.message ?: "SOCKS5 bind failed"
+                )
+            }
+        } finally {
+            try { server?.close() } catch (_: Exception) {}
+        }
     }
 
     private fun openRemoteSocket(host: String, port: Int): Pair<Socket, Boolean> {
+        val cleanHost = host.trim().removeSurrounding("[", "]")
         val bypassVpn = ProxyConfig.isDirectSocketBypassEnabled(this) &&
-            SmartAiEngine.shouldBypassVpn(this, host)
+            SmartAiEngine.shouldBypassVpn(this, cleanHost)
 
         if (bypassVpn) {
             val directNet = ProxyConfig.getUnderlyingDirectNetwork(this)
             if (directNet != null) {
+                var directSocket: Socket? = null
                 try {
-                    val directSocket = directNet.socketFactory.createSocket()
-                    val resolvedIp = directNet.getByName(host)
+                    directSocket = directNet.socketFactory.createSocket()
+                    val resolvedIp = directNet.getByName(cleanHost)
                     directSocket.connect(InetSocketAddress(resolvedIp, port), 12000)
                     return directSocket to true
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                    try { directSocket?.close() } catch (_: Exception) {}
+                }
             }
         }
 
         val normalSocket = Socket()
-        normalSocket.connect(InetSocketAddress(host, port), 15000)
-        return normalSocket to false
+        try {
+            normalSocket.connect(InetSocketAddress(cleanHost, port), 15000)
+            return normalSocket to false
+        } catch (e: Exception) {
+            try { normalSocket.close() } catch (_: Exception) {}
+            throw e
+        }
     }
 
     // ==================== SOCKS5 SERVER (RFC 1928 & RFC 1929) ====================
@@ -277,6 +354,13 @@ class ProxyService : Service() {
             }
             val port = input.readUnsignedShort()
 
+            // Prevent infinite self-proxy recursion
+            if (ProxyConfig.isSelfProxyTarget(targetHost, port, activePort, activeSocksPort)) {
+                output.write(byteArrayOf(0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+                output.flush()
+                return
+            }
+
             val isDirectTarget = SmartAiEngine.shouldBypassVpn(this, targetHost)
             if (!isDirectTarget && ProxyConfig.isKillSwitchEnabled(this) && !ProxyConfig.isVpnActive(this)) {
                 SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.KILL_SWITCH_503, targetHost, "VPN disconnected")
@@ -287,19 +371,29 @@ class ProxyService : Service() {
             }
 
             val (remoteSocket, usedDirect) = openRemoteSocket(targetHost, port)
-            SmartAiEngine.recordDomainResult(this, targetHost, true, System.currentTimeMillis() - startTime)
-            RequestLogTracker.record(
-                targetHost,
-                if (usedDirect) RequestLogTracker.RouteType.DIRECT else RequestLogTracker.RouteType.PROXY,
-                "SOCKS5",
-                clientIp
-            )
+            remoteSocket.use { remote ->
+                SmartAiEngine.recordDomainResult(this, targetHost, true, System.currentTimeMillis() - startTime)
+                RequestLogTracker.record(
+                    targetHost,
+                    if (usedDirect) RequestLogTracker.RouteType.DIRECT else RequestLogTracker.RouteType.PROXY,
+                    "SOCKS5",
+                    clientIp
+                )
 
-            // Reply success
-            output.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
-            output.flush()
+                // Reply success
+                output.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+                output.flush()
 
-            tunnelSockets(client, remoteSocket, input, output, clientIp)
+                tunnelSockets(client, remote, input, output, clientIp)
+            }
+        } catch (e: UnknownHostException) {
+            if (targetHost.isNotEmpty()) {
+                SmartAiEngine.recordDomainResult(this, targetHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.DNS_ERROR, e.message ?: "DNS error")
+            }
+        } catch (e: SocketTimeoutException) {
+            if (targetHost.isNotEmpty()) {
+                SmartAiEngine.recordDomainResult(this, targetHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.TIMEOUT, e.message ?: "Timeout")
+            }
         } catch (e: Exception) {
             if (targetHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(
@@ -349,13 +443,20 @@ class ProxyService : Service() {
 
             val method = requestParts[0]
             val target = requestParts[1]
+            val rawHostHeader = lines.firstOrNull { it.startsWith("Host:", ignoreCase = true) }
+                ?.substringAfter(":")?.trim()
 
-            // Built-in local endpoints: PAC, Windows Setup Page, and 1-Click .bat script
+            // Built-in local endpoints: handles both direct visits (GET /setup) and proxy-enabled visits (GET http://IP:PORT/setup)
             if (method.equals("GET", ignoreCase = true)) {
-                when (target) {
-                    "/proxy.pac", "/pac" -> { servePacFile(clientOut); return }
-                    "/setup", "/" -> { serveSetupHtml(clientOut); return }
-                    "/windows.bat" -> { serveWindowsBat(clientOut); return }
+                val localPath = resolveLocalEndpointPath(target, rawHostHeader)
+                if (localPath != null) {
+                    when (localPath) {
+                        "/proxy.pac", "/pac" -> servePacFile(clientOut)
+                        "/setup", "/" -> serveSetupHtml(clientOut)
+                        "/windows.bat" -> serveWindowsBat(clientOut)
+                        else -> serveNotFound(clientOut)
+                    }
+                    return
                 }
             }
 
@@ -383,17 +484,37 @@ class ProxyService : Service() {
                 }
             }
 
+            val connectTarget: Pair<String, Int>?
+            val parsedHttpUrl: URL?
             if (method.equals("CONNECT", ignoreCase = true)) {
-                targetHost = target.substringBefore(":")
+                val hp = parseHostPort(target, 443)
+                targetHost = hp.first
+                connectTarget = hp
+                parsedHttpUrl = null
             } else {
-                val url = if (target.startsWith("http://") || target.startsWith("https://")) {
+                val url = if (target.startsWith("http://", ignoreCase = true) || target.startsWith("https://", ignoreCase = true)) {
                     URL(target)
                 } else {
-                    val hostHeader = lines.firstOrNull { it.startsWith("Host:", ignoreCase = true) }
-                        ?.substringAfter(":")?.trim() ?: return
+                    val hostHeader = rawHostHeader ?: return
                     URL("http://$hostHeader$target")
                 }
                 targetHost = url.host
+                connectTarget = null
+                parsedHttpUrl = url
+            }
+
+            val targetPort = connectTarget?.second ?: run {
+                val u = parsedHttpUrl!!
+                if (u.port != -1) u.port else if (u.protocol.equals("https", true)) 443 else 80
+            }
+
+            // Guard against infinite self-proxy loops
+            if (ProxyConfig.isSelfProxyTarget(targetHost, targetPort, activePort, activeSocksPort)) {
+                val body = "SmartProxy: Loopback proxy request rejected."
+                val response = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                clientOut.write(response.toByteArray(Charsets.ISO_8859_1))
+                clientOut.flush()
+                return
             }
 
             val isDirectTarget = SmartAiEngine.shouldBypassVpn(this, targetHost)
@@ -403,77 +524,74 @@ class ProxyService : Service() {
                 val body = "SmartProxy Kill Switch: VPN is disconnected."
                 val response = "HTTP/1.1 503 Service Unavailable\r\n" +
                     "Content-Type: text/plain\r\n" +
-                    "Content-Length: ${body.length}\r\n\r\n$body"
+                    "Content-Length: ${body.length}\r\n" +
+                    "Connection: close\r\n\r\n$body"
                 clientOut.write(response.toByteArray(Charsets.ISO_8859_1))
                 clientOut.flush()
                 return
             }
 
-            if (method.equals("CONNECT", ignoreCase = true)) {
-                val hostPort = target.split(":")
-                val port = if (hostPort.size > 1) hostPort[1].toIntOrNull() ?: 443 else 443
+            if (connectTarget != null) {
+                val (remoteSocket, usedDirect) = openRemoteSocket(targetHost, targetPort)
+                remoteSocket.use { remote ->
+                    SmartAiEngine.recordDomainResult(this, targetHost, true, System.currentTimeMillis() - startTime)
+                    RequestLogTracker.record(
+                        targetHost,
+                        if (usedDirect) RequestLogTracker.RouteType.DIRECT else RequestLogTracker.RouteType.PROXY,
+                        "HTTPS",
+                        clientIp
+                    )
 
-                val (remoteSocket, usedDirect) = openRemoteSocket(targetHost, port)
-                SmartAiEngine.recordDomainResult(this, targetHost, true, System.currentTimeMillis() - startTime)
-                RequestLogTracker.record(
-                    targetHost,
-                    if (usedDirect) RequestLogTracker.RouteType.DIRECT else RequestLogTracker.RouteType.PROXY,
-                    "HTTPS",
-                    clientIp
-                )
+                    clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                    clientOut.flush()
 
-                clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
-                clientOut.flush()
-
-                tunnelSockets(client, remoteSocket, clientIn, clientOut, clientIp)
+                    tunnelSockets(client, remote, clientIn, clientOut, clientIp)
+                }
             } else {
-                val url = if (target.startsWith("http://") || target.startsWith("https://")) {
-                    URL(target)
-                } else {
-                    val hostHeader = lines.firstOrNull { it.startsWith("Host:", ignoreCase = true) }
-                        ?.substringAfter(":")?.trim() ?: return
-                    URL("http://$hostHeader$target")
-                }
-                val port = if (url.port != -1) url.port else 80
+                val url = parsedHttpUrl!!
+                val (remoteSocket, usedDirect) = openRemoteSocket(targetHost, targetPort)
+                remoteSocket.use { remote ->
+                    SmartAiEngine.recordDomainResult(this, targetHost, true, System.currentTimeMillis() - startTime)
+                    RequestLogTracker.record(
+                        targetHost,
+                        if (usedDirect) RequestLogTracker.RouteType.DIRECT else RequestLogTracker.RouteType.PROXY,
+                        "HTTP",
+                        clientIp
+                    )
 
-                val (remoteSocket, usedDirect) = openRemoteSocket(targetHost, port)
-                SmartAiEngine.recordDomainResult(this, targetHost, true, System.currentTimeMillis() - startTime)
-                RequestLogTracker.record(
-                    targetHost,
-                    if (usedDirect) RequestLogTracker.RouteType.DIRECT else RequestLogTracker.RouteType.PROXY,
-                    "HTTP",
-                    clientIp
-                )
-
-                val remoteOut = BufferedOutputStream(remoteSocket.getOutputStream())
-                val path = if (url.file.isNullOrEmpty()) "/" else url.file
-                val firstLine = "$method $path ${if (requestParts.size > 2) requestParts[2] else "HTTP/1.1"}\r\n"
-                val rewrittenHeaders = buildString {
-                    append(firstLine)
-                    for (i in 1 until lines.size) {
-                        val line = lines[i]
-                        if (line.isNotEmpty() &&
-                            !line.startsWith("Proxy-Connection:", ignoreCase = true) &&
-                            !line.startsWith("Proxy-Authorization:", ignoreCase = true)
-                        ) {
-                            append(line).append("\r\n")
+                    val remoteOut = BufferedOutputStream(remote.getOutputStream())
+                    val path = if (url.file.isNullOrEmpty()) "/" else url.file
+                    val firstLine = "$method $path ${if (requestParts.size > 2) requestParts[2] else "HTTP/1.1"}\r\n"
+                    val rewrittenHeaders = buildString {
+                        append(firstLine)
+                        for (i in 1 until lines.size) {
+                            val line = lines[i]
+                            if (line.isNotEmpty() &&
+                                !line.startsWith("Proxy-Connection:", ignoreCase = true) &&
+                                !line.startsWith("Proxy-Authorization:", ignoreCase = true) &&
+                                !line.startsWith("Connection:", ignoreCase = true)
+                            ) {
+                                append(line).append("\r\n")
+                            }
                         }
+                        append("Connection: close\r\n\r\n")
                     }
-                    append("\r\n")
+
+                    val outBytes = rewrittenHeaders.toByteArray(Charsets.ISO_8859_1)
+                    remoteOut.write(outBytes)
+                    remoteOut.flush()
+
+                    tunnelSockets(client, remote, clientIn, clientOut, clientIp)
                 }
-
-                val outBytes = rewrittenHeaders.toByteArray(Charsets.ISO_8859_1)
-                remoteOut.write(outBytes)
-                remoteOut.flush()
-                uploadBytes.addAndGet(outBytes.size.toLong())
-                ConnectedDevicesTracker.addBytes(clientIp, outBytes.size.toLong())
-
-                tunnelSockets(client, remoteSocket, clientIn, clientOut, clientIp)
             }
         } catch (e: UnknownHostException) {
-            SmartAiEngine.recordDomainResult(this, targetHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.DNS_ERROR, e.message ?: "DNS error")
+            if (targetHost.isNotEmpty()) {
+                SmartAiEngine.recordDomainResult(this, targetHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.DNS_ERROR, e.message ?: "DNS error")
+            }
         } catch (e: SocketTimeoutException) {
-            SmartAiEngine.recordDomainResult(this, targetHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.TIMEOUT, e.message ?: "Timeout")
+            if (targetHost.isNotEmpty()) {
+                SmartAiEngine.recordDomainResult(this, targetHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.TIMEOUT, e.message ?: "Timeout")
+            }
         } catch (e: Exception) {
             if (targetHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(this, targetHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.CONNECT_FAIL, e.message ?: "Connect failed")
@@ -485,12 +603,72 @@ class ProxyService : Service() {
         }
     }
 
+    private fun parseHostPort(rawTarget: String, defaultPort: Int): Pair<String, Int> {
+        val t = rawTarget.trim()
+        if (t.startsWith("[")) {
+            val closeIdx = t.indexOf(']')
+            if (closeIdx > 1) {
+                val host = t.substring(1, closeIdx)
+                val port = if (closeIdx + 2 <= t.length && t[closeIdx + 1] == ':') {
+                    t.substring(closeIdx + 2).toIntOrNull() ?: defaultPort
+                } else defaultPort
+                return host to port
+            }
+        }
+        val colonIdx = t.lastIndexOf(':')
+        return if (colonIdx > 0 && t.indexOf(':') == colonIdx) {
+            val host = t.substring(0, colonIdx)
+            val port = t.substring(colonIdx + 1).toIntOrNull() ?: defaultPort
+            host to port
+        } else {
+            t to defaultPort
+        }
+    }
+
+    /**
+     * Resolves built-in local HTTP paths (/proxy.pac, /pac, /setup, /windows.bat, /) whether
+     * accessed directly or while the browser's HTTP proxy is already pointing at SmartProxy.
+     */
+    private fun resolveLocalEndpointPath(target: String, rawHostHeader: String?): String? {
+        if (target.startsWith("/")) {
+            val cleanPath = target.substringBefore("?")
+            if (cleanPath == "/proxy.pac" || cleanPath == "/pac" || cleanPath == "/setup" || cleanPath == "/windows.bat") {
+                return cleanPath
+            }
+            if (cleanPath == "/") {
+                if (rawHostHeader.isNullOrBlank()) return "/"
+                val (hHost, hPort) = parseHostPort(rawHostHeader, activePort)
+                if (ProxyConfig.isSelfProxyTarget(hHost, hPort, activePort, activeSocksPort)) {
+                    return "/"
+                }
+            }
+            return null
+        }
+
+        if (target.startsWith("http://", ignoreCase = true) || target.startsWith("https://", ignoreCase = true)) {
+            val parsed = try { URL(target) } catch (_: Exception) { null } ?: return null
+            val port = if (parsed.port != -1) parsed.port else parsed.defaultPort
+            if (ProxyConfig.isSelfProxyTarget(parsed.host, port, activePort, activeSocksPort)) {
+                return parsed.path.ifEmpty { "/" }
+            }
+        }
+        return null
+    }
+
+    private fun serveNotFound(clientOut: OutputStream) {
+        val body = "SmartProxy: Endpoint not found."
+        val headers = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+        clientOut.write(headers.toByteArray(Charsets.ISO_8859_1))
+        clientOut.flush()
+    }
+
     private fun servePacFile(clientOut: OutputStream) {
         val ip = ProxyConfig.getLocalHotspotIp() ?: "192.168.43.1"
         val pacScript = SmartAiEngine.generatePacScript(this, ip, activePort)
         val pacBytes = pacScript.toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 200 OK\r\n" +
             "Content-Type: application/x-ns-proxy-autoconfig\r\n" +
+            "Cache-Control: no-cache, no-store, must-revalidate\r\n" +
             "Content-Length: ${pacBytes.size}\r\n" +
             "Connection: close\r\n\r\n"
         clientOut.write(headers.toByteArray(Charsets.ISO_8859_1))
@@ -501,11 +679,11 @@ class ProxyService : Service() {
     private fun serveSetupHtml(clientOut: OutputStream) {
         val ip = ProxyConfig.getLocalHotspotIp() ?: "192.168.43.1"
         val html = """
-            <!DOCTYPE html><html><head><meta charset="utf-8"><title>SmartProxy Setup</title>
-            <style>body{background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:40px}
+            <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartProxy Setup</title>
+            <style>body{background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:32px 16px}
             .card{background:#111;border:1px solid #222;border-radius:16px;padding:24px;max-width:460px;margin:auto}
             .btn{display:inline-block;background:#C6FF00;color:#000;padding:14px 24px;border-radius:28px;text-decoration:none;font-weight:bold;margin:12px 0}
-            code{background:#1e1e1e;padding:4px 8px;border-radius:6px;color:#C6FF00}</style></head>
+            code{background:#1e1e1e;padding:4px 8px;border-radius:6px;color:#C6FF00;word-break:break-all}</style></head>
             <body><div class="card"><h2>SmartProxy Quick Setup</h2>
             <p>HTTP Proxy: <code>$ip:$activePort</code></p>
             <p>SOCKS5 Proxy: <code>$ip:$activeSocksPort</code></p>
@@ -576,27 +754,39 @@ class ProxyService : Service() {
         clientOut: OutputStream,
         clientIp: String
     ) {
+        try { client.soTimeout = 120000 } catch (_: Exception) {}
+        try { remote.soTimeout = 120000 } catch (_: Exception) {}
+
         val remoteIn = remote.getInputStream()
         val remoteOut = remote.getOutputStream()
 
         val t1 = executor.submit {
-            pipe(clientIn, remoteOut, uploadBytes, clientIp)
+            pipe(clientIn, remoteOut, uploadBytes, clientIp, client, remote)
             try { remote.shutdownOutput() } catch (_: Exception) {}
         }
-        pipe(remoteIn, clientOut, downloadBytes, clientIp)
+        pipe(remoteIn, clientOut, downloadBytes, clientIp, client, remote)
         try { client.shutdownOutput() } catch (_: Exception) {}
-        try { t1.get() } catch (_: Exception) {}
+        try { t1.get(15, TimeUnit.SECONDS) } catch (_: Exception) {}
         try { remote.close() } catch (_: Exception) {}
     }
 
-    private fun pipe(input: InputStream, output: OutputStream, counter: AtomicLong, clientIp: String) {
+    private fun pipe(
+        input: InputStream,
+        output: OutputStream,
+        counter: AtomicLong,
+        clientIp: String,
+        clientSocket: Socket,
+        remoteSocket: Socket
+    ) {
         val buf = ByteArray(16384)
-        var windowStart = System.currentTimeMillis()
-        var bytesInWindow = 0L
         try {
-            var n: Int
-            while (input.read(buf).also { n = it } != -1) {
-                if (ConnectedDevicesTracker.isBlocked(clientIp)) break
+            var n = 0
+            while (isRunning && input.read(buf).also { n = it } != -1) {
+                if (ConnectedDevicesTracker.isBlocked(clientIp)) {
+                    try { clientSocket.close() } catch (_: Exception) {}
+                    try { remoteSocket.close() } catch (_: Exception) {}
+                    break
+                }
                 output.write(buf, 0, n)
                 output.flush()
                 counter.addAndGet(n.toLong())
@@ -604,17 +794,7 @@ class ProxyService : Service() {
 
                 val limitKb = ProxyConfig.getSpeedLimitKb(this)
                 if (limitKb > 0) {
-                    val limitBytes = limitKb * 1024L
-                    bytesInWindow += n
-                    val elapsed = System.currentTimeMillis() - windowStart
-                    if (bytesInWindow >= limitBytes && elapsed < 1000) {
-                        Thread.sleep((1000 - elapsed).coerceAtLeast(10))
-                        windowStart = System.currentTimeMillis()
-                        bytesInWindow = 0L
-                    } else if (elapsed >= 1000) {
-                        windowStart = System.currentTimeMillis()
-                        bytesInWindow = 0L
-                    }
+                    ConnectedDevicesTracker.throttleDeviceIfNeeded(clientIp, n, limitKb)
                 }
             }
         } catch (_: Exception) {}
@@ -631,10 +811,29 @@ class ProxyService : Service() {
         val devCount = ConnectedDevicesTracker.getDevicesSnapshot().size
         val text = "↓ ${ProxyConfig.formatBytes(downloadSpeedBps)}/s  ↑ ${ProxyConfig.formatBytes(uploadSpeedBps)}/s  •  $devCount dev"
 
+        val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPendingIntent = PendingIntent.getActivity(this, 0, openAppIntent, piFlags)
+
+        val stopIntent = Intent(this, ProxyService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(this, 1, stopIntent, piFlags)
+        val stopLabel = if (ProxyConfig.isPersianLocale(this)) "توقف" else "Stop"
+
         return NotificationCompat.Builder(this, "smart_proxy_channel")
             .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_smart_proxy_tile)
+            .setContentIntent(contentPendingIntent)
+            .addAction(0, stopLabel, stopPendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
@@ -642,21 +841,28 @@ class ProxyService : Service() {
 
     private fun startForegroundNotification() {
         val channelId = "smart_proxy_channel"
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(channelId, "SmartProxy Service", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            nm.createNotificationChannel(channel)
         }
-        startForeground(1, buildNotification())
+        val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, 1, buildNotification(), fgType)
     }
 
     private fun updateNotification() {
         if (!isRunning) return
-        val nm = getSystemService(NotificationManager::class.java)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(1, buildNotification())
     }
 
     override fun onDestroy() {
         isRunning = false
+        listenerGeneration.incrementAndGet()
         statsScheduler?.shutdownNow()
         vpnCallback?.let {
             try {
