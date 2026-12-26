@@ -45,6 +45,9 @@ jobs:
           echo "tag_name=${TAG_NAME}" >> $GITHUB_OUTPUT
 
 
+      - name: Run unit tests
+        run: gradle testReleaseUnitTest
+
       - name: Decode signing keystore
         env:
           SMARTPROXY_KEYSTORE_B64: ${{ secrets.SMARTPROXY_KEYSTORE_B64 }}
