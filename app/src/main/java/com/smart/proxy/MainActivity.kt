@@ -464,72 +464,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeFocusRingDrawable(
-        fillNormal: Int,
-        strokeNormal: Int,
-        fillFocused: Int,
-        strokeFocused: Int,
-        radiusDp: Float,
-        strokeFocusedDp: Float = 2.5f
-    ): StateListDrawable {
-        val d = resources.displayMetrics.density
-        val r = radiusDp * d
-        val focused = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(fillFocused)
-            setStroke((strokeFocusedDp * d).toInt(), strokeFocused)
-        }
-        val normal = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(fillNormal)
-            if (strokeNormal != Color.TRANSPARENT) {
-                setStroke((1.2f * d).toInt(), strokeNormal)
-            }
-        }
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), focused)
-            addState(intArrayOf(android.R.attr.state_pressed), focused)
-            addState(intArrayOf(), normal)
-        }
-    }
-
-    private fun makeCircleSwatchDrawable(fillColor: Int, selected: Boolean): StateListDrawable {
-        val d = resources.displayMetrics.density
-        val focused = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(fillColor)
-            setStroke((3.5f * d).toInt(), Color.WHITE)
-        }
-        val normal = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(fillColor)
-            if (selected) {
-                setStroke((2.5f * d).toInt(), Color.WHITE)
-            } else {
-                setStroke((1f * d).toInt(), Color.parseColor("#333333"))
-            }
-        }
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), focused)
-            addState(intArrayOf(android.R.attr.state_pressed), focused)
-            addState(intArrayOf(), normal)
-        }
-    }
-
-    private fun darkTintOf(color: Int, factor: Float = 0.16f): Int {
-        return Color.rgb(
-            (Color.red(color) * factor).toInt(),
-            (Color.green(color) * factor).toInt(),
-            (Color.blue(color) * factor).toInt()
-        )
-    }
-
     private fun applyAccentTheme() {
         accentColor = ProxyConfig.getAccentColorInt(this)
         val accentTintList = ColorStateList.valueOf(accentColor)
-        val darkAccentBg = darkTintOf(accentColor, 0.18f)
+        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.18f)
 
         // Update DotMatrixView & Flag style
         dotMatrixView.setAccentColor(accentColor)
@@ -570,7 +508,7 @@ class MainActivity : AppCompatActivity() {
             sw.thumbTintList = switchThumbColors
             setBackgroundKeepPadding(
                 sw,
-                makeFocusRingDrawable(
+                UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.parseColor("#0A0A0A"),
                     strokeNormal = Color.parseColor("#1F1F1F"),
                     fillFocused = darkAccentBg,
@@ -584,7 +522,7 @@ class MainActivity : AppCompatActivity() {
         listOf(rowLocation, findViewById<View>(R.id.btnCopyProxy), btnCopyPac, findViewById<View>(R.id.btnCopySetup), btnShowQr).forEach { v ->
             setBackgroundKeepPadding(
                 v,
-                makeFocusRingDrawable(
+                UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.parseColor("#0A0A0A"),
                     strokeNormal = Color.parseColor("#1F1F1F"),
                     fillFocused = darkAccentBg,
@@ -598,7 +536,7 @@ class MainActivity : AppCompatActivity() {
         listOf(btnQuickLang, findViewById<View>(R.id.btnInfo)).forEach { v ->
             setBackgroundKeepPadding(
                 v,
-                makeFocusRingDrawable(
+                UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.parseColor("#121212"),
                     strokeNormal = Color.parseColor("#242424"),
                     fillFocused = darkAccentBg,
@@ -611,10 +549,10 @@ class MainActivity : AppCompatActivity() {
         listOf(etDirectDomain, etNlRule, etUsername, etPassword, etPort, etSpeedLimit, etAnomalyThreshold, etGeminiKey).forEach { et ->
             setBackgroundKeepPadding(
                 et,
-                makeFocusRingDrawable(
+                UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.parseColor("#141414"),
                     strokeNormal = Color.parseColor("#282828"),
-                    fillFocused = darkTintOf(accentColor, 0.14f),
+                    fillFocused = UiDrawables.darkTintOf(accentColor, 0.14f),
                     strokeFocused = accentColor,
                     radiusDp = 12f,
                     strokeFocusedDp = 2f
@@ -648,7 +586,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStyleSelectorUi() {
         val currentStyle = ProxyConfig.getFlagStyle(this)
-        val darkAccentBg = darkTintOf(accentColor, 0.22f)
+        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.22f)
         val items = listOf(
             btnStyleWave3d to ProxyConfig.FLAG_STYLE_WAVE3D,
             btnStyleClassic to ProxyConfig.FLAG_STYLE_CLASSIC,
@@ -658,7 +596,7 @@ class MainActivity : AppCompatActivity() {
             val active = (key == currentStyle)
             if (active) {
                 btn.setTextColor(Color.BLACK)
-                btn.background = makeFocusRingDrawable(
+                btn.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = accentColor,
                     strokeNormal = accentColor,
                     fillFocused = accentColor,
@@ -667,7 +605,7 @@ class MainActivity : AppCompatActivity() {
                 )
             } else {
                 btn.setTextColor(Color.parseColor("#CCCCCC"))
-                btn.background = makeFocusRingDrawable(
+                btn.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.parseColor("#141414"),
                     strokeNormal = Color.parseColor("#2A2A2A"),
                     fillFocused = darkAccentBg,
@@ -683,7 +621,7 @@ class MainActivity : AppCompatActivity() {
         for ((swatch, hex) in accentSwatches) {
             val selected = hex.uppercase(Locale.US) == activeHex
             val colorInt = Color.parseColor(hex)
-            swatch.background = makeCircleSwatchDrawable(colorInt, selected)
+            swatch.background = UiDrawables.makeCircleSwatchDrawable(resources.displayMetrics.density, colorInt, selected)
             swatch.text = if (selected) "✓" else ""
         }
     }
@@ -791,10 +729,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshNavVisuals(animated: Boolean) {
-        val darkAccentBg = darkTintOf(accentColor, 0.20f)
+        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.20f)
         navContainers.forEachIndexed { i, container ->
             if (i == currentTab) {
-                container.background = makeFocusRingDrawable(
+                container.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.WHITE,
                     strokeNormal = Color.TRANSPARENT,
                     fillFocused = Color.WHITE,
@@ -815,7 +753,7 @@ class MainActivity : AppCompatActivity() {
                         .start()
                 }
             } else {
-                container.background = makeFocusRingDrawable(
+                container.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.TRANSPARENT,
                     strokeNormal = Color.TRANSPARENT,
                     fillFocused = darkAccentBg,
@@ -1064,7 +1002,7 @@ class MainActivity : AppCompatActivity() {
         tvLiveLogEmpty.visibility = View.GONE
         layoutLiveLog.removeAllViews()
         val density = resources.displayMetrics.density
-        val darkAccentBg = darkTintOf(accentColor, 0.18f)
+        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.18f)
 
         for (entry in entries) {
             val rowTag = "log:${entry.host}"
@@ -1074,7 +1012,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
                 isClickable = true
-                background = makeFocusRingDrawable(
+                background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.parseColor("#0A0A0A"),
                     strokeNormal = Color.parseColor("#1F1F1F"),
                     fillFocused = darkAccentBg,
@@ -1209,7 +1147,7 @@ class MainActivity : AppCompatActivity() {
         tvNoDevices.visibility = View.GONE
         layoutDevicesList.removeAllViews()
         val density = resources.displayMetrics.density
-        val darkAccentBg = darkTintOf(accentColor, 0.20f)
+        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.20f)
 
         for (dev in devices) {
             val blocked = ConnectedDevicesTracker.isBlocked(dev.ip)
@@ -1273,7 +1211,7 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true
                 isClickable = true
                 setTextColor(if (blocked) accentColor else Color.parseColor("#FF5252"))
-                background = makeFocusRingDrawable(
+                background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                     fillNormal = Color.parseColor("#111111"),
                     strokeNormal = Color.parseColor("#222222"),
                     fillFocused = darkAccentBg,
@@ -1333,7 +1271,7 @@ class MainActivity : AppCompatActivity() {
         renderStatusTiles(running)
 
         if (running) {
-            btnConnectPill.background = makeFocusRingDrawable(
+            btnConnectPill.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                 fillNormal = accentColor,
                 strokeNormal = Color.TRANSPARENT,
                 fillFocused = accentColor,
@@ -1368,7 +1306,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             lastRenderedCountryCode = ""
-            btnConnectPill.background = makeFocusRingDrawable(
+            btnConnectPill.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                 fillNormal = Color.WHITE,
                 strokeNormal = Color.TRANSPARENT,
                 fillFocused = Color.WHITE,
@@ -1451,15 +1389,15 @@ class MainActivity : AppCompatActivity() {
             setStroke((2.5f * density).toInt(), accentColor)
         }
 
-        val darkAccentBg = darkTintOf(accentColor, 0.22f)
-        btnCopy.background = makeFocusRingDrawable(
+        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.22f)
+        btnCopy.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
             fillNormal = accentColor,
             strokeNormal = accentColor,
             fillFocused = accentColor,
             strokeFocused = Color.WHITE,
             radiusDp = 22f
         )
-        btnClose.background = makeFocusRingDrawable(
+        btnClose.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
             fillNormal = Color.parseColor("#18181C"),
             strokeNormal = Color.parseColor("#2E2E34"),
             fillFocused = darkAccentBg,
@@ -1516,7 +1454,7 @@ class MainActivity : AppCompatActivity() {
                 val active = (i == idx)
                 if (active) {
                     m.tabView.setTextColor(Color.BLACK)
-                    m.tabView.background = makeFocusRingDrawable(
+                    m.tabView.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                         fillNormal = accentColor,
                         strokeNormal = accentColor,
                         fillFocused = accentColor,
@@ -1525,7 +1463,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 } else {
                     m.tabView.setTextColor(Color.parseColor("#CCCCCC"))
-                    m.tabView.background = makeFocusRingDrawable(
+                    m.tabView.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
                         fillNormal = Color.parseColor("#16161A"),
                         strokeNormal = Color.parseColor("#2A2A30"),
                         fillFocused = darkAccentBg,
