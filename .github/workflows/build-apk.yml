@@ -44,7 +44,18 @@ jobs:
           echo "version_name=${VERSION_NAME}" >> $GITHUB_OUTPUT
           echo "tag_name=${TAG_NAME}" >> $GITHUB_OUTPUT
 
+
+      - name: Decode signing keystore
+        env:
+          SMARTPROXY_KEYSTORE_B64: ${{ secrets.SMARTPROXY_KEYSTORE_B64 }}
+        run: echo "$SMARTPROXY_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/smartproxy-release.keystore"
+
       - name: Build Signed Release APK
+        env:
+          SMARTPROXY_KEYSTORE: ${{ runner.temp }}/smartproxy-release.keystore
+          SMARTPROXY_STORE_PASSWORD: ${{ secrets.SMARTPROXY_STORE_PASSWORD }}
+          SMARTPROXY_KEY_PASSWORD: ${{ secrets.SMARTPROXY_STORE_PASSWORD }}
+          SMARTPROXY_KEY_ALIAS: smartproxy_key
         run: gradle assembleRelease
 
       - name: Rename APK with version
