@@ -331,27 +331,8 @@ object SmartAiEngine {
 
     // ==================== 1. SMART ROUTING & FAILOVER ====================
 
-    private fun cleanHostOnly(rawHost: String): String {
-        val cleanRaw = rawHost.trim().removeSurrounding("[", "]")
-        return if (cleanRaw.count { it == ':' } == 1) {
-            cleanRaw.substringBefore(":").lowercase(Locale.US).trim()
-        } else {
-            cleanRaw.lowercase(Locale.US).trim()
-        }
-    }
-
-    private fun matchesDomainRule(host: String, rule: String): Boolean {
-        val clean = rule.lowercase(Locale.US).trim()
-        if (clean.isEmpty()) return false
-        return if (ipv4Regex.matches(clean) || clean.contains(":")) {
-            host == clean
-        } else if (clean.startsWith(".")) {
-            val bare = clean.removePrefix(".")
-            host == bare || host.endsWith(clean)
-        } else {
-            host == clean || host.endsWith(".$clean")
-        }
-    }
+    private fun cleanHostOnly(rawHost: String) = DomainRules.cleanHostOnly(rawHost)
+    private fun matchesDomainRule(host: String, rule: String) = DomainRules.matchesDomainRule(host, rule)
 
     fun shouldBypassVpn(context: Context, rawHost: String): Boolean {
         val host = cleanHostOnly(rawHost)
@@ -458,7 +439,7 @@ object SmartAiEngine {
         if (!ProxyConfig.isThreatGuardEnabled(context)) return false
 
         // 2. DGA Malware Domain Entropy & Structure Detection
-        if (!ipv4Regex.matches(host) && !host.contains(":") && isLikelyDgaDomain(host)) {
+        if (!ipv4Regex.matches(host) && !host.contains(":") && DomainRules.isLikelyDgaDomain(host)) {
             threatsBlockedCount.incrementAndGet()
             val hits = ConnectedDevicesTracker.recordSuspiciousHit(clientIp)
             recordEvent(ErrorType.THREAT_BLOCKED, host, "AI DGA malware signature from $clientIp")
@@ -482,44 +463,6 @@ object SmartAiEngine {
             threatsBlockedCount.incrementAndGet()
             recordEvent(ErrorType.THREAT_BLOCKED, targetHost.ifEmpty { clientIp }, reason)
         }
-    }
-
-    private fun isLikelyDgaDomain(host: String): Boolean {
-        val parts = host.split(".")
-        if (parts.size < 2) return false
-        val mainLabel = parts[parts.size - 2]
-        if (mainLabel.length < 17 || mainLabel.contains("-") || mainLabel.contains("_")) return false
-        // Skip common legitimate CDN patterns
-        if (mainLabel.contains("cloudflare") || mainLabel.contains("akamai") ||
-            mainLabel.contains("amazonaws") || mainLabel.contains("googleusercontent") ||
-            mainLabel.contains("microsoft") || mainLabel.contains("instagram") ||
-            mainLabel.contains("whatsapp") || mainLabel.contains("telegram") ||
-            mainLabel.contains("digikala") || mainLabel.contains("shaparak")
-        ) return false
-
-        val vowels = mainLabel.count { it in "aeiou" }
-        val digits = mainLabel.count { it.isDigit() }
-        val vowelRatio = vowels.toDouble() / mainLabel.length
-        val entropy = shannonEntropy(mainLabel)
-
-        return (entropy >= 3.85 && vowelRatio < 0.17) || (mainLabel.length >= 20 && entropy >= 3.95 && digits >= 4 && vowelRatio < 0.20)
-    }
-
-    private fun shannonEntropy(s: String): Double {
-        if (s.isEmpty()) return 0.0
-        val counts = IntArray(128)
-        for (ch in s) {
-            if (ch.code < 128) counts[ch.code]++
-        }
-        var entropy = 0.0
-        val len = s.length.toDouble()
-        for (c in counts) {
-            if (c > 0) {
-                val p = c / len
-                entropy -= p * (ln(p) / ln(2.0))
-            }
-        }
-        return entropy
     }
 
     // ==================== 4. ZERO-CONFIG AI DOMAIN CLASSIFIER ====================
@@ -663,17 +606,7 @@ object SmartAiEngine {
         }
     }
 
-    private fun isPrivateIp(host: String): Boolean {
-        if (host == "::1" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) return true
-        val parts = host.split(".")
-        if (parts.size != 4) return false
-        val a = parts[0].toIntOrNull() ?: return false
-        val b = parts[1].toIntOrNull() ?: return false
-        val c = parts[2].toIntOrNull() ?: return false
-        val d = parts[3].toIntOrNull() ?: return false
-        if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
-        return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
-    }
+    private fun isPrivateIp(host: String) = DomainRules.isPrivateIp(host)
 
     fun addDirectEntry(context: Context, rawEntry: String): String? {
         val cleaned = normalizeHostOrIp(rawEntry) ?: return null
@@ -687,23 +620,7 @@ object SmartAiEngine {
         return cleaned
     }
 
-    fun normalizeHostOrIp(raw: String): String? {
-        var s = raw.trim().lowercase(Locale.US)
-        s = s.removePrefix("https://").removePrefix("http://")
-        s = s.substringBefore("/").substringBefore("?")
-        if (s.startsWith("[")) {
-            s = s.substringAfter("[").substringBefore("]")
-        } else if (s.count { it == ':' } == 1) {
-            s = s.substringBefore(":")
-        }
-        s = s.removePrefix("www.").trim()
-        if (s.isEmpty()) return null
-        return if (isPrivateIp(s) || ipv4Regex.matches(s) || s.contains(":")) {
-            s
-        } else {
-            if (s.startsWith(".")) s else ".$s"
-        }
-    }
+    fun normalizeHostOrIp(raw: String) = DomainRules.normalizeHostOrIp(raw)
 
     fun recordDomainResult(
         context: Context,
