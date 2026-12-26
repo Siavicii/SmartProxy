@@ -11,8 +11,8 @@ android {
         applicationId = "com.smart.proxy"
         minSdk = 21
         targetSdk = 34
-        versionCode = 14
-        versionName = "2.0.0"
+        versionCode = 15
+        versionName = "2.0.1"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
@@ -21,10 +21,11 @@ android {
 
     signingConfigs {
         create("smartproxy") {
-            storeFile = file("smartproxy.keystore")
-            storePassword = "smartproxy_store_pass"
-            keyAlias = "smartproxy_key"
-            keyPassword = "smartproxy_store_pass"
+            // Signing material comes from the environment / CI secrets, never the repo.
+            storeFile = file(System.getenv("SMARTPROXY_KEYSTORE") ?: "smartproxy.keystore")
+            storePassword = System.getenv("SMARTPROXY_STORE_PASSWORD")
+            keyAlias = System.getenv("SMARTPROXY_KEY_ALIAS") ?: "smartproxy_key"
+            keyPassword = System.getenv("SMARTPROXY_KEY_PASSWORD")
         }
     }
 
@@ -59,4 +60,5 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
 }

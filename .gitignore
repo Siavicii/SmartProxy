@@ -1,17 +1,5 @@
-# Gradle & Android Build Outputs
-.gradle/
-build/
-**/build/
+*.keystore
+*.jks
 local.properties
-
-# Android Studio / IntelliJ IDEA
-.idea/
-*.iml
-.navigation/
-captures/
-.externalNativeBuild/
-.cxx/
-
-# OS files
-.DS_Store
-Thumbs.db
+build/
+.gradle/
