@@ -90,4 +90,11 @@
     <string name="settings_saved">Settings saved</string>
     <string name="info_dialog_title">SmartProxy v2.0 • Universal VPN &amp; AI Guide</string>
     <string name="info_dialog_body">1. Connect any VPN app on your phone or Android TV (V2Ray, WireGuard, OpenVPN, etc.) and enable Allow LAN.\n2. Open http://IP:Port/setup or scan the QR code for 1-click Windows (.bat) and iPhone/iPad/Mac (.mobileconfig) Smart PAC installation.\n3. Zero-MITM TLS SNI extracts real domain names even on raw IP connections, while AI Failover automatically heals sanctioned (403/451) or filtered routes.\n4. Enable AI Hotspot Data Saver in Security to throttle heavy background Windows/OS updates.</string>
+    <string name="cd_app_logo">SmartProxy logo</string>
+    <string name="cd_power">Power</string>
+    <string name="cd_qr">QR code</string>
+    <string name="exit_label">Exit: %1$s • HTTP:%2$d • SOCKS5:%3$d</string>
+    <string name="direct_added">Direct: %1$s</string>
+    <string name="session_zero">0 B this session</string>
+    <string name="devices_zero">CONNECTED DEVICES (0)</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.Socket
@@ -21,7 +23,7 @@ object TlsSniExtractor {
     private val validDomainRegex = Regex("""^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$""")
 
     fun peekClientHostname(socket: Socket, input: InputStream, timeoutMs: Int = 450): PeekResult {
-        val prevTimeout = try { socket.soTimeout } catch (_: Exception) { 30000 }
+        val prevTimeout = try { socket.soTimeout } catch (e: Exception) { Log.w("SmartProxy", "TlsSniExtractor: suppressed exception", e); 30000 }
         val captured = ByteArrayOutputStream()
         try {
             socket.soTimeout = timeoutMs
@@ -61,10 +63,11 @@ object TlsSniExtractor {
             // Fallback: check if initial payload is plain HTTP with a Host header
             val httpHost = parsePlainHttpHost(bytes)
             return PeekResult(httpHost, bytes)
-        } catch (_: Exception) {
-            return PeekResult(null, captured.toByteArray())
-        } finally {
-            try { socket.soTimeout = prevTimeout } catch (_: Exception) {}
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "TlsSniExtractor: suppressed exception", e)
+                return PeekResult(null, captured.toByteArray())
+            } finally {
+            try { socket.soTimeout = prevTimeout } catch (e: Exception) { Log.w("SmartProxy", "TlsSniExtractor: suppressed exception", e) }
         }
     }
 

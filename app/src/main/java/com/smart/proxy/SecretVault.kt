@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -38,8 +40,7 @@ object SecretVault {
                 System.arraycopy(iv, 0, combined, 0, iv.size)
                 System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
                 return PREFIX_V1 + Base64.encodeToString(combined, Base64.NO_WRAP)
-            } catch (_: Exception) {
-            }
+            } catch (e: Exception) { Log.w("SmartProxy", "SecretVault: suppressed exception", e) }
         }
         return PREFIX_LEGACY + Base64.encodeToString(plainText.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     }
@@ -57,18 +58,20 @@ object SecretVault {
                     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                     cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
                     String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
-                } catch (_: Exception) {
-                    ""
-                }
+                } catch (e: Exception) {
+                        Log.w("SmartProxy", "SecretVault: suppressed exception", e)
+                        ""
+                    }
             }
             return ""
         }
         if (storedValue.startsWith(PREFIX_LEGACY)) {
             return try {
                 String(Base64.decode(storedValue.removePrefix(PREFIX_LEGACY), Base64.NO_WRAP), Charsets.UTF_8)
-            } catch (_: Exception) {
-                ""
-            }
+            } catch (e: Exception) {
+                    Log.w("SmartProxy", "SecretVault: suppressed exception", e)
+                    ""
+                }
         }
         // Legacy plain-text value from v1.9.0 or older
         return storedValue

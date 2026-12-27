@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -11,7 +13,7 @@ import kotlin.concurrent.thread
 
 /** Checks GitHub releases for a newer SmartProxy version. */
 object UpdateChecker {
-    const val CURRENT_VERSION = "2.3.0"
+    const val CURRENT_VERSION = "2.4.0"
     private const val API = "https://api.github.com/repos/Siavicii/SmartProxy/releases/latest"
     private const val RELEASES = "https://github.com/Siavicii/SmartProxy/releases/latest"
     @Volatile private var checked = false
@@ -50,7 +52,7 @@ object UpdateChecker {
                             .show()
                     }
                 }
-            } catch (_: Exception) { }
+            } catch (e: Exception) { Log.w("SmartProxy", "UpdateChecker: suppressed exception", e) }
         }
     }
 }

@@ -17,7 +17,8 @@
         <ImageView
             android:layout_width="34dp"
             android:layout_height="34dp"
-            android:src="@mipmap/ic_launcher" />
+            android:src="@mipmap/ic_launcher"
+            android:contentDescription="@string/cd_app_logo" />
 
         <TextView
             android:layout_width="0dp"
@@ -144,7 +145,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="›"
-                        android:textColor="#6E6E73"
+                        android:textColor="#9A9AA0"
                         android:textSize="24sp" />
                 </LinearLayout>
 
@@ -162,6 +163,7 @@
                     <ImageView
                         android:layout_width="20dp"
                         android:layout_height="20dp"
+                        android:contentDescription="@string/cd_power"
                         android:src="@drawable/ic_power"
                         android:layout_marginEnd="8dp" />
 
@@ -192,7 +194,7 @@
                         android:clickable="true"
                         android:text="@string/copy_proxy"
                         android:textColor="#CCCCCC"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:gravity="center"
                         android:layout_marginEnd="4dp" />
 
@@ -206,7 +208,7 @@
                         android:clickable="true"
                         android:text="@string/copy_pac"
                         android:textColor="#C6FF00"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:gravity="center"
                         android:layout_marginHorizontal="4dp" />
 
@@ -220,7 +222,7 @@
                         android:clickable="true"
                         android:text="@string/copy_setup"
                         android:textColor="#64B5F6"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:gravity="center"
                         android:layout_marginStart="4dp" />
                 </LinearLayout>
@@ -242,6 +244,7 @@
                         android:id="@+id/ivShowQr"
                         android:layout_width="18dp"
                         android:layout_height="18dp"
+                        android:contentDescription="@string/cd_qr"
                         android:src="@drawable/ic_qr_code"
                         android:layout_marginEnd="8dp" />
 
@@ -276,7 +279,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/label_download"
                             android:textColor="#8E8E93"
-                            android:textSize="11sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -294,9 +297,9 @@
                             android:id="@+id/tvDownSession"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0 B this session"
-                            android:textColor="#6E6E73"
-                            android:textSize="11sp" />
+                            android:text="@string/session_zero"
+                            android:textColor="#9A9AA0"
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -313,7 +316,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/label_upload"
                             android:textColor="#8E8E93"
-                            android:textSize="11sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -331,9 +334,9 @@
                             android:id="@+id/tvUpSession"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0 B this session"
-                            android:textColor="#6E6E73"
-                            android:textSize="11sp" />
+                            android:text="@string/session_zero"
+                            android:textColor="#9A9AA0"
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -349,9 +352,9 @@
                         android:id="@+id/tvDevicesHeader"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="CONNECTED DEVICES (0)"
+                        android:text="@string/devices_zero"
                         android:textColor="#8E8E93"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginBottom="8dp" />
 
@@ -366,7 +369,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/no_devices_connected"
-                        android:textColor="#6E6E73"
+                        android:textColor="#9A9AA0"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -412,7 +415,7 @@
                         android:padding="12dp"
                         android:hint="@string/direct_bypass_hint"
                         android:textColor="#FFFFFF"
-                        android:textColorHint="#6E6E73"
+                        android:textColorHint="#9A9AA0"
                         android:textSize="13sp"
                         android:layout_marginBottom="10dp" />
 
@@ -451,7 +454,7 @@
                         android:minLines="2"
                         android:hint="@string/nl_rule_hint"
                         android:textColor="#FFFFFF"
-                        android:textColorHint="#6E6E73"
+                        android:textColorHint="#9A9AA0"
                         android:textSize="13sp"
                         android:layout_marginBottom="10dp" />
 
@@ -545,7 +548,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/live_log_title"
                         android:textColor="#8E8E93"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginBottom="8dp" />
 
@@ -560,7 +563,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/live_log_empty"
-                        android:textColor="#6E6E73"
+                        android:textColor="#9A9AA0"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -675,7 +678,7 @@
                         android:padding="10dp"
                         android:hint="@string/hint_username"
                         android:textColor="#FFFFFF"
-                        android:textColorHint="#6E6E73"
+                        android:textColorHint="#9A9AA0"
                         android:layout_marginBottom="8dp" />
 
                     <EditText
@@ -687,7 +690,7 @@
                         android:hint="@string/hint_password"
                         android:inputType="textPassword"
                         android:textColor="#FFFFFF"
-                        android:textColorHint="#6E6E73" />
+                        android:textColorHint="#9A9AA0" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -1057,7 +1060,8 @@
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:layout_gravity="center"
-                android:src="@drawable/ic_nav_home" />
+                android:src="@drawable/ic_nav_home"
+                android:contentDescription="@string/nav_home" />
         </FrameLayout>
 
         <FrameLayout
@@ -1073,7 +1077,8 @@
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:layout_gravity="center"
-                android:src="@drawable/ic_nav_rules" />
+                android:src="@drawable/ic_nav_rules"
+                android:contentDescription="@string/nav_rules" />
         </FrameLayout>
 
         <FrameLayout
@@ -1089,7 +1094,8 @@
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:layout_gravity="center"
-                android:src="@drawable/ic_nav_security" />
+                android:src="@drawable/ic_nav_security"
+                android:contentDescription="@string/nav_security" />
         </FrameLayout>
 
         <FrameLayout
@@ -1105,7 +1111,8 @@
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:layout_gravity="center"
-                android:src="@drawable/ic_nav_settings" />
+                android:src="@drawable/ic_nav_settings"
+                android:contentDescription="@string/nav_settings" />
         </FrameLayout>
     </LinearLayout>
 

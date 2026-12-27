@@ -90,4 +90,11 @@
     <string name="settings_saved">تنظیمات ذخیره شد</string>
     <string name="info_dialog_title">راهنمای SmartProxy v2.0 • هوش مصنوعی و تلویزیون</string>
     <string name="info_dialog_body">۱. هر VPN دلخواه (V2Ray، WireGuard، OpenVPN و...) را روی گوشی یا اندروید TV وصل کرده و Allow LAN را روشن کنید.\n۲. با اسکن QR Code یا باز کردن http://IP:Port/setup فایل نصب یک‌کلیکی ویندوز (.bat) یا پروفایل آیفون و مک (.mobileconfig) را نصب کنید.\n۳. موتور TLS SNI حتی روی اتصالات IP نام واقعی دامنه را بدون بازگشایی رمز تشخیص می‌دهد و مسیریاب AI خطاهای تحریم (403) و فیلتر را خودکار ترمیم می‌کند.\n۴. با روشن کردن «صرفه‌جویی هوشمند هات‌اسپات» در تب امنیت، مصرف گیگابایتی آپدیت‌های پس‌زمینه ویندوز مهار می‌شود.</string>
+    <string name="cd_app_logo">نشان SmartProxy</string>
+    <string name="cd_power">روشن/خاموش</string>
+    <string name="cd_qr">کد QR</string>
+    <string name="exit_label">خروجی: %1$s • HTTP:%2$d • SOCKS5:%3$d</string>
+    <string name="direct_added">مستقیم: %1$s</string>
+    <string name="session_zero">۰ بایت این نشست</string>
+    <string name="devices_zero">دستگاه‌های متصل (۰)</string>
 </resources>

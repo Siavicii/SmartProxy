@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.google.zxing.BarcodeFormat
@@ -33,8 +35,9 @@ object QrCodeGenerator {
             Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).apply {
                 setPixels(pixels, 0, w, 0, 0, w, h)
             }
-        } catch (_: Exception) {
-            null
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "QrCodeGenerator: suppressed exception", e)
+                null
+            }
     }
 }

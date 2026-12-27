@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,9 +29,10 @@ object GeminiClient {
             val stream = conn.errorStream ?: return ""
             val errBody = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
             JSONObject(errBody).optJSONObject("error")?.optString("message") ?: errBody.take(180)
-        } catch (_: Exception) {
-            ""
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "GeminiClient: suppressed exception", e)
+                ""
+            }
     }
 
     fun extractCandidateText(json: JSONObject): String? {

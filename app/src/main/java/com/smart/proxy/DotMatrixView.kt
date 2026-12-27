@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -372,6 +374,6 @@ class DotMatrixView @JvmOverloads constructor(
             }
             bmp.recycle()
             g
-        } catch (_: Exception) { g }
+        } catch (e: Exception) { Log.w("SmartProxy", "DotMatrixView: suppressed exception", e); g }
     }
 }
