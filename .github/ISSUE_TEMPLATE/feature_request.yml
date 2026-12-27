@@ -1,0 +1,12 @@
+name: پیشنهاد قابلیت
+description: ایده‌ای برای بهتر شدن SmartCal
+title: "[پیشنهاد] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: پیشنهادتان چیست؟
+      description: چه مشکلی را حل می‌کند؟
+    validations:
+      required: true

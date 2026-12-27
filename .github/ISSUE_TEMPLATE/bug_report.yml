@@ -1,0 +1,24 @@
+name: گزارش خطا
+description: چیزی در برنامه درست کار نمی‌کند
+title: "[خطا] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: چه اتفاقی افتاد؟
+      description: چه کاری کردید و چه انتظاری داشتید؟
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: پلتفرم و نسخه
+      placeholder: "مثلاً اندروید، نسخه ۸۲٫۱"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: توضیح بیشتر (اختیاری)
+      description: عکس صفحه یا هر جزئیات کمکی
