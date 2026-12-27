@@ -1206,6 +1206,7 @@ class MainActivity : AppCompatActivity() {
             refreshGeoLocation()
         }
         handler.post(uiTicker)
+        UpdateChecker.check(this)
     }
 
     override fun onPause() {
