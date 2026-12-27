@@ -328,7 +328,11 @@ class ProxyService : Service() {
             return UpstreamResult(vpnSock, usedDirect = false, wasHealed = true)
         }
 
-        val wantBypass = ProxyConfig.isDirectSocketBypassEnabled(this) &&
+        // Iranian (.ir) and office-automation hosts always go direct, even when
+        // the general direct-bypass toggle is off; otherwise office systems
+        // behind Iranian networks break through the VPN tunnel.
+        val alwaysDirect = cleanRoute.endsWith(".ir") || DomainRules.isOfficeAutomationHost(cleanRoute)
+        val wantBypass = (alwaysDirect || ProxyConfig.isDirectSocketBypassEnabled(this)) &&
             SmartAiEngine.shouldBypassVpn(this, cleanRoute)
 
         if (wantBypass) {
@@ -361,7 +365,7 @@ class ProxyService : Service() {
             UpstreamResult(normalSocket, usedDirect = false, wasHealed = false)
         } catch (vpnErr: Exception) {
             // If VPN tunnel blocked/failed on an Iranian (.ir) domain, auto-heal via underlying Direct network!
-            val directNet = if (failoverEnabled && ProxyConfig.isDirectSocketBypassEnabled(this)) {
+            val directNet = if (failoverEnabled) {
                 ProxyConfig.getUnderlyingDirectNetwork(this)
             } else null
             if (directNet != null && cleanRoute.endsWith(".ir")) {
