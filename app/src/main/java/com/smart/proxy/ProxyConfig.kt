@@ -48,7 +48,8 @@ object ProxyConfig {
     private val defaultDirectDomains = setOf(
         ".ir", ".local", ".lan", ".intranet",
         ".shaparak.ir", ".gov.ir", ".org.ir", ".ac.ir", ".co.ir",
-        ".digikala.com", ".snapp.ir", ".divar.ir", ".aparat.com", ".torob.com"
+        ".digikala.com", ".snapp.ir", ".divar.ir", ".aparat.com", ".torob.com",
+        ".chargoon.com", ".hamkaransystem.com", ".didgah.com", ".faragostar.com"
     )
 
     private fun prefs(context: Context) =

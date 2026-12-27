@@ -152,6 +152,8 @@ object SmartAiEngine {
             if (matchesDomainRule(host, pRule)) return false
         }
 
+        if (DomainRules.isOfficeAutomationHost(host)) return true
+
         val directRules = ProxyConfig.getDirectDomains(context)
         for (dRule in directRules) {
             if (matchesDomainRule(host, dRule)) return true

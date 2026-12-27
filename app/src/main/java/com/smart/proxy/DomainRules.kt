@@ -53,6 +53,18 @@ object DomainRules {
         return (entropy >= 3.85 && vowelRatio < 0.17) || (mainLabel.length >= 20 && entropy >= 3.95 && digits >= 4 && vowelRatio < 0.20)
     }
 
+    // Iranian office-automation / ERP systems often live on .com/.net subdomains
+    // (e.g. automation.company.com, didgah, chargoon, hamkaran) and must go direct.
+    private val officeAutomationKeywords = listOf(
+        "automation", "edari", "didgah", "chargoon", "hamkaran", "faragostar",
+        "gamaelectronic", "behsad", "rayvarz", "bpms",
+        "mizito", "payvast", "tadbir", "rahkaran", "sepand"
+    )
+    fun isOfficeAutomationHost(host: String): Boolean {
+        val h = cleanHostOnly(host)
+        return officeAutomationKeywords.any { h.contains(it) }
+    }
+
     fun shannonEntropy(s: String): Double {
         if (s.isEmpty()) return 0.0
         val counts = IntArray(128)
