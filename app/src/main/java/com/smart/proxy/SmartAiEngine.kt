@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -364,8 +366,7 @@ object SmartAiEngine {
                             }
                         }
                     }
-                } catch (_: Exception) {
-                }
+                } catch (e: Exception) { Log.w("SmartProxy", "SmartAiEngine: suppressed exception", e) }
             }
         }
 
@@ -889,9 +890,10 @@ object SmartAiEngine {
             }
 
             ParsedRuleResult(addedDirect, addedProxy, appliedHour, summaryText, true)
-        } catch (_: Exception) {
-            null
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "SmartAiEngine: suppressed exception", e)
+                null
+            }
     }
 
     private fun invokeModelOnce(

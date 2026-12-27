@@ -49,7 +49,7 @@
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_setup"
-                android:textSize="10sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:layout_marginEnd="2dp" />
 
@@ -62,7 +62,7 @@
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_apple"
-                android:textSize="10sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:layout_marginHorizontal="2dp" />
 
@@ -75,7 +75,7 @@
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_pac"
-                android:textSize="10sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:layout_marginHorizontal="2dp" />
 
@@ -88,7 +88,7 @@
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_http"
-                android:textSize="10sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:layout_marginHorizontal="2dp" />
 
@@ -101,7 +101,7 @@
                 android:clickable="true"
                 android:gravity="center"
                 android:text="@string/qr_tab_socks"
-                android:textSize="10sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:layout_marginStart="2dp" />
         </LinearLayout>
@@ -142,7 +142,7 @@
             android:layout_height="wrap_content"
             android:text="@string/qr_auth_included"
             android:textColor="#FFB300"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:gravity="center"
             android:visibility="gone"
             android:layout_marginBottom="8dp" />

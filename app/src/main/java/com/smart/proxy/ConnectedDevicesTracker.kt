@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import java.net.InetAddress
 import java.util.Collections
 import java.util.Locale
@@ -109,7 +111,7 @@ object ConnectedDevicesTracker {
                         info.hostname = resolved.substringBefore(".local").substringBefore(".lan")
                         revision.incrementAndGet()
                     }
-                } catch (_: Exception) {}
+                } catch (e: Exception) { Log.w("SmartProxy", "ConnectedDevicesTracker: suppressed exception", e) }
             }
         }
         return info

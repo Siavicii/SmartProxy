@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -145,8 +147,8 @@ class ProxyService : Service() {
     @Synchronized
     private fun startListeners(httpPort: Int, socksPort: Int) {
         val gen = listenerGeneration.incrementAndGet()
-        try { httpServerSocket?.close() } catch (_: Exception) {}
-        try { socksServerSocket?.close() } catch (_: Exception) {}
+        try { httpServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
+        try { socksServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         boundHttpPort = httpPort
         boundSocksPort = socksPort
         controlExecutor.execute { startHttpServer(httpPort, gen) }
@@ -157,7 +159,7 @@ class ProxyService : Service() {
         try {
             workerPool.execute { handler(clientSocket) }
         } catch (_: RejectedExecutionException) {
-            try { clientSocket.close() } catch (_: Exception) {}
+            try { clientSocket.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
     }
 
@@ -171,7 +173,7 @@ class ProxyService : Service() {
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     controlExecutor.execute {
-                        try { Thread.sleep(1500) } catch (_: Exception) {}
+                        try { Thread.sleep(1500) } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
                         GeoIpDetector.detect()
                         updateNotification()
                     }
@@ -183,7 +185,7 @@ class ProxyService : Service() {
             }
             vpnCallback = cb
             cm.registerNetworkCallback(req, cb)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
     }
 
     private fun startStatsLoop() {
@@ -249,7 +251,7 @@ class ProxyService : Service() {
                 stopSelf()
             }
         } finally {
-            try { server?.close() } catch (_: Exception) {}
+            try { server?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
     }
 
@@ -274,7 +276,7 @@ class ProxyService : Service() {
                 )
             }
         } finally {
-            try { server?.close() } catch (_: Exception) {}
+            try { server?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
     }
 
@@ -293,7 +295,7 @@ class ProxyService : Service() {
             sock.connect(InetSocketAddress(resolvedIp, port), timeoutMs)
             return sock
         } catch (e: Exception) {
-            try { sock.close() } catch (_: Exception) {}
+            try { sock.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             throw e
         }
     }
@@ -304,7 +306,7 @@ class ProxyService : Service() {
             sock.connect(InetSocketAddress(connectHost, port), timeoutMs)
             return sock
         } catch (e: Exception) {
-            try { sock.close() } catch (_: Exception) {}
+            try { sock.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             throw e
         }
     }
@@ -382,7 +384,7 @@ class ProxyService : Service() {
         val clientIp = client.inetAddress?.hostAddress ?: "unknown"
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
             RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
-            try { client.close() } catch (_: Exception) {}
+            try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             return
         }
 
@@ -420,12 +422,20 @@ class ProxyService : Service() {
                 val user = String(uBytes, Charsets.UTF_8)
                 val pass = String(pBytes, Charsets.UTF_8)
 
+                if (AuthRateLimiter.isBlocked(clientIp)) {
+                    SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.AUTH_407, "SOCKS5", "SOCKS5 auth rate-limited")
+                    output.write(byteArrayOf(0x01, 0x01))
+                    output.flush()
+                    return
+                }
                 if (authVer != 1 || !java.security.MessageDigest.isEqual(user.toByteArray(Charsets.UTF_8), ProxyConfig.getUsername(this).toByteArray(Charsets.UTF_8)) || !java.security.MessageDigest.isEqual(pass.toByteArray(Charsets.UTF_8), ProxyConfig.getPassword(this).toByteArray(Charsets.UTF_8))) {
+                    AuthRateLimiter.recordFailure(clientIp)
                     SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.AUTH_407, "SOCKS5", "Invalid SOCKS5 auth")
                     output.write(byteArrayOf(0x01, 0x01))
                     output.flush()
                     return
                 }
+                AuthRateLimiter.recordSuccess(clientIp)
                 output.write(byteArrayOf(0x01, 0x00))
                 output.flush()
             } else {
@@ -568,7 +578,7 @@ class ProxyService : Service() {
         } finally {
             activeConnections.decrementAndGet()
             ConnectedDevicesTracker.onConnectionClosed(clientIp)
-            try { client.close() } catch (_: Exception) {}
+            try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
     }
 
@@ -577,7 +587,7 @@ class ProxyService : Service() {
         val clientIp = client.inetAddress?.hostAddress ?: "unknown"
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
             RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
-            try { client.close() } catch (_: Exception) {}
+            try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             return
         }
 
@@ -623,10 +633,16 @@ class ProxyService : Service() {
                         val authHeader = lines.firstOrNull {
                             it.startsWith("Authorization:", ignoreCase = true) || it.startsWith("Proxy-Authorization:", ignoreCase = true)
                         }?.substringAfter(":")?.trim()
+                        if (authHeader != null && AuthRateLimiter.isBlocked(clientIp)) {
+                            val response = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            clientOut.write(response.toByteArray(Charsets.ISO_8859_1)); clientOut.flush(); return
+                        }
                         if (!java.security.MessageDigest.isEqual((authHeader ?: "").toByteArray(Charsets.UTF_8), "Basic $expectedToken".toByteArray(Charsets.UTF_8))) {
+                            if (authHeader != null) AuthRateLimiter.recordFailure(clientIp)
                             val response = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"SmartProxy\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                             clientOut.write(response.toByteArray(Charsets.ISO_8859_1)); clientOut.flush(); return
                         }
+                        AuthRateLimiter.recordSuccess(clientIp)
                     }
                     when (localPath) {
                         "/proxy.pac", "/pac" -> SetupPages.servePacFile(this, activePort, activeSocksPort, clientOut)
@@ -651,7 +667,17 @@ class ProxyService : Service() {
                         it.startsWith("Proxy-Authorization:", ignoreCase = true)
                     }?.substringAfter(":")?.trim()
 
+                    if (authHeader != null && AuthRateLimiter.isBlocked(clientIp)) {
+                        SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.AUTH_407, target, "Proxy auth rate-limited")
+                        val response = "HTTP/1.1 429 Too Many Requests\r\n" +
+                            "Retry-After: 60\r\n" +
+                            "Content-Length: 0\r\n\r\n"
+                        clientOut.write(response.toByteArray(Charsets.ISO_8859_1))
+                        clientOut.flush()
+                        return
+                    }
                     if (!java.security.MessageDigest.isEqual((authHeader ?: "").toByteArray(Charsets.UTF_8), "Basic $expectedToken".toByteArray(Charsets.UTF_8))) {
+                        if (authHeader != null) AuthRateLimiter.recordFailure(clientIp)
                         SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.AUTH_407, target, "Invalid proxy auth")
                         val response = "HTTP/1.1 407 Proxy Authentication Required\r\n" +
                             "Proxy-Authenticate: Basic realm=\"SmartProxy\"\r\n" +
@@ -660,6 +686,7 @@ class ProxyService : Service() {
                         clientOut.flush()
                         return
                     }
+                    AuthRateLimiter.recordSuccess(clientIp)
                 }
             }
 
@@ -826,15 +853,16 @@ class ProxyService : Service() {
                             if (statusPrefix.startsWith("HTTP/1.1 403") || statusPrefix.startsWith("HTTP/1.0 403") ||
                                 statusPrefix.startsWith("HTTP/1.1 451") || statusPrefix.startsWith("HTTP/1.0 451")
                             ) {
-                                try { upstream.socket.close() } catch (_: Exception) {}
+                                try { upstream.socket.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
                                 SmartAiEngine.promoteToProxyRoute(this, effectiveHost, "HTTP 403/451 sanction -> VPN")
                                 upstream = openRemoteSocket(targetHost, targetPort, routingHost = effectiveHost, forceVpnOnly = true)
                             } else {
                                 initialRespChunk = peekBuf.copyOf(nRead)
                             }
                         }
-                    } catch (_: Exception) {
-                        try { upstream.socket.close() } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        Log.w("SmartProxy", "ProxyService: upstream peek failed, healing via VPN", e)
+                        try { upstream.socket.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
                         SmartAiEngine.promoteToProxyRoute(this, effectiveHost, "HTTP reset -> VPN")
                         upstream = openRemoteSocket(targetHost, targetPort, routingHost = effectiveHost, forceVpnOnly = true)
                     }
@@ -882,7 +910,7 @@ class ProxyService : Service() {
         } finally {
             activeConnections.decrementAndGet()
             ConnectedDevicesTracker.onConnectionClosed(clientIp)
-            try { client.close() } catch (_: Exception) {}
+            try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
     }
 
@@ -927,7 +955,7 @@ class ProxyService : Service() {
         }
 
         if (target.startsWith("http://", ignoreCase = true) || target.startsWith("https://", ignoreCase = true)) {
-            val parsed = try { URL(target) } catch (_: Exception) { null } ?: return null
+            val parsed = try { URL(target) } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e); null } ?: return null
             val port = if (parsed.port != -1) parsed.port else parsed.defaultPort
             if (ProxyConfig.isSelfProxyTarget(parsed.host, port, activePort, activeSocksPort)) {
                 return parsed.path.ifEmpty { "/" }
@@ -962,8 +990,8 @@ class ProxyService : Service() {
         clientIp: String,
         routeThrottleKb: Int
     ) {
-        try { client.soTimeout = 120000 } catch (_: Exception) {}
-        try { remote.soTimeout = 120000 } catch (_: Exception) {}
+        try { client.soTimeout = 120000 } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
+        try { remote.soTimeout = 120000 } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
 
         val remoteIn = remote.getInputStream()
         val remoteOut = remote.getOutputStream()
@@ -971,15 +999,15 @@ class ProxyService : Service() {
         val t1 = try {
             workerPool.submit {
                 pipe(clientIn, remoteOut, uploadBytes, clientIp, client, remote, routeThrottleKb)
-                try { remote.shutdownOutput() } catch (_: Exception) {}
+                try { remote.shutdownOutput() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             }
         } catch (_: RejectedExecutionException) {
             null
         }
         pipe(remoteIn, clientOut, downloadBytes, clientIp, client, remote, routeThrottleKb)
-        try { client.shutdownOutput() } catch (_: Exception) {}
-        try { t1?.get(15, TimeUnit.SECONDS) } catch (_: Exception) {}
-        try { remote.close() } catch (_: Exception) {}
+        try { client.shutdownOutput() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
+        try { t1?.get(15, TimeUnit.SECONDS) } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
+        try { remote.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
     }
 
     private fun pipe(
@@ -996,8 +1024,8 @@ class ProxyService : Service() {
             var n = 0
             while (isRunning && input.read(buf).also { n = it } != -1) {
                 if (ConnectedDevicesTracker.isBlocked(clientIp)) {
-                    try { clientSocket.close() } catch (_: Exception) {}
-                    try { remoteSocket.close() } catch (_: Exception) {}
+                    try { clientSocket.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
+                    try { remoteSocket.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
                     break
                 }
                 output.write(buf, 0, n)
@@ -1010,7 +1038,7 @@ class ProxyService : Service() {
                     ConnectedDevicesTracker.throttleDeviceIfNeeded(clientIp, n, globalLimitKb, routeThrottleKb)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
     }
 
     private fun buildNotification(): Notification {
@@ -1081,10 +1109,10 @@ class ProxyService : Service() {
             try {
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 cm?.unregisterNetworkCallback(it)
-            } catch (_: Exception) {}
+            } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
-        try { httpServerSocket?.close() } catch (_: Exception) {}
-        try { socksServerSocket?.close() } catch (_: Exception) {}
+        try { httpServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
+        try { socksServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         controlExecutor.shutdownNow()
         workerPool.shutdownNow()
         super.onDestroy()

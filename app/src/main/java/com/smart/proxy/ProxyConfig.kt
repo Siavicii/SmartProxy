@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.content.Context
 import android.graphics.Color
 import android.net.ConnectivityManager
@@ -146,9 +148,10 @@ object ProxyConfig {
     fun getAccentColorInt(context: Context): Int {
         return try {
             Color.parseColor(getAccentColorHex(context))
-        } catch (_: Exception) {
-            Color.parseColor(ACCENT_LIME)
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "ProxyConfig: suppressed exception", e)
+                Color.parseColor(ACCENT_LIME)
+            }
     }
 
     fun isPersianLocale(context: Context): Boolean {
@@ -285,9 +288,10 @@ object ProxyConfig {
                 }
             }
             false
-        } catch (_: Exception) {
-            false
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "ProxyConfig: suppressed exception", e)
+                false
+            }
     }
 
     fun getUnderlyingDirectNetwork(context: Context): Network? {
@@ -363,9 +367,10 @@ object ProxyConfig {
                 }
             }
             return tetherIp ?: lanIp ?: fallbackIp
-        } catch (_: Exception) {
-            return null
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "ProxyConfig: suppressed exception", e)
+                return null
+            }
     }
 
     fun isSelfProxyTarget(host: String, port: Int, httpPort: Int, socksPort: Int): Boolean {
@@ -388,9 +393,10 @@ object ProxyConfig {
                 }
             }
             false
-        } catch (_: Exception) {
-            false
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "ProxyConfig: suppressed exception", e)
+                false
+            }
     }
 
     fun formatBytes(bytes: Long): String {

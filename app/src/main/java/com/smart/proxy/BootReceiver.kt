@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,8 +15,7 @@ class BootReceiver : BroadcastReceiver() {
                 try {
                     val serviceIntent = Intent(context, ProxyService::class.java)
                     ContextCompat.startForegroundService(context, serviceIntent)
-                } catch (_: Exception) {
-                }
+                } catch (e: Exception) { Log.w("SmartProxy", "BootReceiver: suppressed exception", e) }
             }
         }
     }

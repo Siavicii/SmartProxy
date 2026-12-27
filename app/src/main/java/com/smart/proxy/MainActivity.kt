@@ -328,7 +328,7 @@ class MainActivity : AppCompatActivity() {
             if (added != null) {
                 etDirectDomain.setText("")
                 refreshRuleChips()
-                Toast.makeText(this, "Direct: $added", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.direct_added, added), Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -1025,7 +1025,7 @@ class MainActivity : AppCompatActivity() {
             val metaTv = TextView(this).apply {
                 text = "${entry.protocol}$tagSuffix • ${entry.timeText}"
                 textSize = 10f
-                setTextColor(Color.parseColor("#6E6E73"))
+                setTextColor(Color.parseColor("#9A9AA0"))
             }
 
             row.addView(badge)
@@ -1064,7 +1064,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 textSize = 16f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(if (online) accentColor else Color.parseColor("#6E6E73"))
+                setTextColor(if (online) accentColor else Color.parseColor("#9A9AA0"))
                 setBackgroundResource(R.drawable.bg_status_tile)
                 cameraDistance = 6000f * density
                 layoutParams = LinearLayout.LayoutParams(tileW, tileH).apply {
@@ -1248,7 +1248,7 @@ class MainActivity : AppCompatActivity() {
             if (geo != null) {
                 tvCountryFlag.text = geo.flag
                 tvLocationTitle.text = if (geo.city.isNotEmpty()) "${geo.country} • ${geo.city}" else geo.country
-                tvLocationSub.text = "Exit: ${geo.ip} • HTTP:$httpPort • SOCKS5:$socksPort"
+                tvLocationSub.text = getString(R.string.exit_label, geo.ip, httpPort, socksPort)
                 if (geo.countryCode != lastRenderedCountryCode) {
                     lastRenderedCountryCode = geo.countryCode
                     tvCountryFlag.scaleX = 0.5f

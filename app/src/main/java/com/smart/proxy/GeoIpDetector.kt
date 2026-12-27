@@ -1,5 +1,7 @@
 package com.smart.proxy
 
+import android.util.Log
+
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -65,9 +67,10 @@ object GeoIpDetector {
             val ip = json.optString("ip", "")
             if (ip.isEmpty()) return null
             GeoInfo(ip, country, cc, city, countryCodeToFlag(cc))
-        } catch (_: Exception) {
-            null
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "GeoIpDetector: suppressed exception", e)
+                null
+            }
     }
 
     private fun fetchFromIpApi(): GeoInfo? {
@@ -87,9 +90,10 @@ object GeoIpDetector {
             val ip = json.optString("ip", "")
             if (ip.isEmpty()) return null
             GeoInfo(ip, country, cc, city, countryCodeToFlag(cc))
-        } catch (_: Exception) {
-            null
-        }
+        } catch (e: Exception) {
+                Log.w("SmartProxy", "GeoIpDetector: suppressed exception", e)
+                null
+            }
     }
 
     fun countryCodeToFlag(code: String): String {
