@@ -11,8 +11,6 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -38,7 +36,6 @@ import androidx.core.os.LocaleListCompat
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
-import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -575,59 +572,23 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
-    private fun setBackgroundKeepPadding(view: View, drawable: android.graphics.drawable.Drawable) {
-        val pL = view.paddingLeft
-        val pT = view.paddingTop
-        val pR = view.paddingRight
-        val pB = view.paddingBottom
-        view.background = drawable
-        view.setPadding(pL, pT, pR, pB)
-    }
+    private fun setBackgroundKeepPadding(view: View, drawable: android.graphics.drawable.Drawable) =
+        AppearanceUi.setBackgroundKeepPadding(view, drawable)
 
     private fun refreshStyleSelectorUi() {
-        val currentStyle = ProxyConfig.getFlagStyle(this)
-        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.22f)
-        val items = listOf(
-            btnStyleWave3d to ProxyConfig.FLAG_STYLE_WAVE3D,
-            btnStyleClassic to ProxyConfig.FLAG_STYLE_CLASSIC,
-            btnStyleStatic to ProxyConfig.FLAG_STYLE_STATIC
+        AppearanceUi.refreshStyleSelectorUi(
+            this, resources.displayMetrics.density, accentColor,
+            listOf(
+                btnStyleWave3d to ProxyConfig.FLAG_STYLE_WAVE3D,
+                btnStyleClassic to ProxyConfig.FLAG_STYLE_CLASSIC,
+                btnStyleStatic to ProxyConfig.FLAG_STYLE_STATIC
+            )
         )
-        for ((btn, key) in items) {
-            val active = (key == currentStyle)
-            if (active) {
-                btn.setTextColor(Color.BLACK)
-                btn.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
-                    fillNormal = accentColor,
-                    strokeNormal = accentColor,
-                    fillFocused = accentColor,
-                    strokeFocused = Color.WHITE,
-                    radiusDp = 12f
-                )
-            } else {
-                btn.setTextColor(Color.parseColor("#CCCCCC"))
-                btn.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
-                    fillNormal = Color.parseColor("#141414"),
-                    strokeNormal = Color.parseColor("#2A2A2A"),
-                    fillFocused = darkAccentBg,
-                    strokeFocused = accentColor,
-                    radiusDp = 12f
-                )
-            }
-        }
     }
 
     private fun refreshSwatchSelectorUi() {
-        val activeHex = ProxyConfig.getAccentColorHex(this).uppercase(Locale.US)
-        for ((swatch, hex) in accentSwatches) {
-            val selected = hex.uppercase(Locale.US) == activeHex
-            val colorInt = Color.parseColor(hex)
-            swatch.background = UiDrawables.makeCircleSwatchDrawable(resources.displayMetrics.density, colorInt, selected)
-            swatch.text = if (selected) "✓" else ""
-        }
+        AppearanceUi.refreshSwatchSelectorUi(this, resources.displayMetrics.density, accentSwatches)
     }
-
-    // ==================== LIFECYCLE & NAVIGATION ====================
-
     private fun safeUi(action: () -> Unit) {
         if (!isFinishing && !isDestroyed) {
             runOnUiThread {
@@ -1347,214 +1308,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showQrCodeDialog() {
-        val ip = ProxyConfig.getLocalHotspotIp()
-        if (ip == null) {
-            Toast.makeText(this, getString(R.string.hotspot_missing), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val httpPort = ProxyConfig.getPort(this)
-        val socksPort = ProxyConfig.getSocksPort(this)
-        val authEnabled = ProxyConfig.isAuthEnabled(this) && ProxyConfig.getUsername(this).isNotEmpty()
-        val encodedUser = if (authEnabled) URLEncoder.encode(ProxyConfig.getUsername(this), "UTF-8") else ""
-        val encodedPass = if (authEnabled) URLEncoder.encode(ProxyConfig.getPassword(this), "UTF-8") else ""
-        val authPrefix = if (authEnabled) "$encodedUser:$encodedPass@" else ""
-
-        data class QrMode(
-            val tabView: TextView,
-            val qrContent: String,
-            val displayText: String,
-            val subtitle: String,
-            val hasAuth: Boolean
-        )
-
-        val dialogView = layoutInflater.inflate(R.layout.dialog_qr_code, null)
-        val rootBox = dialogView.findViewById<LinearLayout>(R.id.qrDialogRoot)
-        val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvQrSubtitle)
-        val qrFrame = dialogView.findViewById<FrameLayout>(R.id.qrFrameContainer)
-        val ivQr = dialogView.findViewById<ImageView>(R.id.ivQrBitmap)
-        val tvPayload = dialogView.findViewById<TextView>(R.id.tvQrPayload)
-        val tvAuthNote = dialogView.findViewById<TextView>(R.id.tvQrAuthNote)
-        val btnCopy = dialogView.findViewById<TextView>(R.id.btnQrCopy)
-        val btnClose = dialogView.findViewById<TextView>(R.id.btnQrClose)
-
-        val density = resources.displayMetrics.density
-        rootBox.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 22f * density
-            setColor(Color.parseColor("#0D0D10"))
-            setStroke((1.5f * density).toInt(), accentColor)
-        }
-        qrFrame.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 18f * density
-            setColor(Color.WHITE)
-            setStroke((2.5f * density).toInt(), accentColor)
-        }
-
-        val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.22f)
-        btnCopy.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
-            fillNormal = accentColor,
-            strokeNormal = accentColor,
-            fillFocused = accentColor,
-            strokeFocused = Color.WHITE,
-            radiusDp = 22f
-        )
-        btnClose.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
-            fillNormal = Color.parseColor("#18181C"),
-            strokeNormal = Color.parseColor("#2E2E34"),
-            fillFocused = darkAccentBg,
-            strokeFocused = accentColor,
-            radiusDp = 22f
-        )
-
-        val modes = listOf(
-            QrMode(
-                tabView = dialogView.findViewById(R.id.btnQrTabSetup),
-                qrContent = "http://$ip:$httpPort/setup",
-                displayText = "http://$ip:$httpPort/setup",
-                subtitle = getString(R.string.qr_desc_setup),
-                hasAuth = false
-            ),
-            QrMode(
-                tabView = dialogView.findViewById(R.id.btnQrTabApple),
-                qrContent = "http://$ip:$httpPort/apple.mobileconfig",
-                displayText = "http://$ip:$httpPort/apple.mobileconfig",
-                subtitle = getString(R.string.qr_desc_apple),
-                hasAuth = false
-            ),
-            QrMode(
-                tabView = dialogView.findViewById(R.id.btnQrTabPac),
-                qrContent = "http://$ip:$httpPort/proxy.pac",
-                displayText = "http://$ip:$httpPort/proxy.pac",
-                subtitle = getString(R.string.qr_desc_pac),
-                hasAuth = false
-            ),
-            QrMode(
-                tabView = dialogView.findViewById(R.id.btnQrTabHttp),
-                qrContent = "http://$authPrefix$ip:$httpPort",
-                displayText = "HTTP  $ip:$httpPort",
-                subtitle = getString(R.string.qr_desc_http),
-                hasAuth = authEnabled
-            ),
-            QrMode(
-                tabView = dialogView.findViewById(R.id.btnQrTabSocks),
-                qrContent = "socks5://$authPrefix$ip:$socksPort",
-                displayText = "SOCKS5  $ip:$socksPort",
-                subtitle = getString(R.string.qr_desc_socks),
-                hasAuth = authEnabled
-            )
-        )
-
-        var selectedIdx = 0
-        var activeBitmap: Bitmap? = null
-
-        fun renderQrMode(idx: Int, animateQr: Boolean) {
-            selectedIdx = idx
-            val mode = modes[idx]
-
-            modes.forEachIndexed { i, m ->
-                val active = (i == idx)
-                if (active) {
-                    m.tabView.setTextColor(Color.BLACK)
-                    m.tabView.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
-                        fillNormal = accentColor,
-                        strokeNormal = accentColor,
-                        fillFocused = accentColor,
-                        strokeFocused = Color.WHITE,
-                        radiusDp = 12f
-                    )
-                } else {
-                    m.tabView.setTextColor(Color.parseColor("#CCCCCC"))
-                    m.tabView.background = UiDrawables.makeFocusRingDrawable(resources.displayMetrics.density, 
-                        fillNormal = Color.parseColor("#16161A"),
-                        strokeNormal = Color.parseColor("#2A2A30"),
-                        fillFocused = darkAccentBg,
-                        strokeFocused = accentColor,
-                        radiusDp = 12f
-                    )
-                }
-            }
-
-            tvSubtitle.text = mode.subtitle
-            tvPayload.text = mode.displayText
-            tvAuthNote.visibility = if (mode.hasAuth) View.VISIBLE else View.GONE
-
-            val newBmp = QrCodeGenerator.generate(mode.qrContent, 560)
-            val prevBmp = activeBitmap
-            activeBitmap = newBmp
-            ivQr.setImageBitmap(newBmp)
-            if (prevBmp != null && prevBmp != newBmp && !prevBmp.isRecycled) {
-                prevBmp.recycle()
-            }
-
-            if (animateQr) {
-                ivQr.animate().cancel()
-                ivQr.alpha = 0.25f
-                ivQr.scaleX = 0.90f
-                ivQr.scaleY = 0.90f
-                ivQr.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(220L)
-                    .setInterpolator(overshootInterpolator)
-                    .start()
-            }
-        }
-
-        modes.forEachIndexed { i, m ->
-            applyTvFocusEffect(m.tabView)
-            m.tabView.setOnClickListener { renderQrMode(i, animateQr = true) }
-        }
-        applyTvFocusEffect(btnCopy)
-        applyTvFocusEffect(btnClose)
-
-        renderQrMode(0, animateQr = false)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .create()
-
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        btnCopy.setOnClickListener {
-            animateButtonTap(it)
-            val current = modes[selectedIdx]
-            copyToClipboard("SmartProxyQR", current.qrContent)
-            Toast.makeText(this, getString(R.string.copied_msg, current.displayText), Toast.LENGTH_SHORT).show()
-        }
-
-        btnClose.setOnClickListener {
-            animateButtonTap(it)
-            dialog.dismiss()
-        }
-
-        dialog.setOnDismissListener {
-            ivQr.setImageDrawable(null)
-            activeBitmap?.let { bmp -> if (!bmp.isRecycled) bmp.recycle() }
-            activeBitmap = null
-        }
-
-        dialog.show()
-
-        // Smooth modal pop-in animation & focus Setup tab on Android TV
-        rootBox.alpha = 0f
-        rootBox.scaleX = 0.92f
-        rootBox.scaleY = 0.92f
-        rootBox.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(240L)
-            .setInterpolator(overshootInterpolator)
-            .start()
-
-        if (isTvOrLandscape()) {
-            modes[0].tabView.post { modes[0].tabView.requestFocus() }
-        }
+        QrDialog.show(this, accentColor, overshootInterpolator, ::applyTvFocusEffect, ::animateButtonTap, ::isTvOrLandscape, ::copyToClipboard)
     }
-
     private fun copyToClipboard(label: String, text: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
