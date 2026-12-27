@@ -416,7 +416,7 @@ class ProxyService : Service() {
                 val user = String(uBytes, Charsets.UTF_8)
                 val pass = String(pBytes, Charsets.UTF_8)
 
-                if (authVer != 1 || user != ProxyConfig.getUsername(this) || pass != ProxyConfig.getPassword(this)) {
+                if (authVer != 1 || !java.security.MessageDigest.isEqual(user.toByteArray(Charsets.UTF_8), ProxyConfig.getUsername(this).toByteArray(Charsets.UTF_8)) || !java.security.MessageDigest.isEqual(pass.toByteArray(Charsets.UTF_8), ProxyConfig.getPassword(this).toByteArray(Charsets.UTF_8))) {
                     SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.AUTH_407, "SOCKS5", "Invalid SOCKS5 auth")
                     output.write(byteArrayOf(0x01, 0x01))
                     output.flush()
@@ -611,6 +611,19 @@ class ProxyService : Service() {
             if (method.equals("GET", ignoreCase = true)) {
                 val localPath = resolveLocalEndpointPath(target, rawHostHeader)
                 if (localPath != null) {
+                    if (ProxyConfig.isAuthEnabled(this) && ProxyConfig.getUsername(this).isNotEmpty()) {
+                        val expectedToken = Base64.encodeToString(
+                            "${ProxyConfig.getUsername(this)}:${ProxyConfig.getPassword(this)}".toByteArray(Charsets.UTF_8),
+                            Base64.NO_WRAP
+                        )
+                        val authHeader = lines.firstOrNull {
+                            it.startsWith("Authorization:", ignoreCase = true) || it.startsWith("Proxy-Authorization:", ignoreCase = true)
+                        }?.substringAfter(":")?.trim()
+                        if (!java.security.MessageDigest.isEqual((authHeader ?: "").toByteArray(Charsets.UTF_8), "Basic $expectedToken".toByteArray(Charsets.UTF_8))) {
+                            val response = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"SmartProxy\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            clientOut.write(response.toByteArray(Charsets.ISO_8859_1)); clientOut.flush(); return
+                        }
+                    }
                     when (localPath) {
                         "/proxy.pac", "/pac" -> SetupPages.servePacFile(this, activePort, activeSocksPort, clientOut)
                         "/setup", "/" -> SetupPages.serveSetupHtml(this, activePort, activeSocksPort, clientOut)
@@ -634,7 +647,7 @@ class ProxyService : Service() {
                         it.startsWith("Proxy-Authorization:", ignoreCase = true)
                     }?.substringAfter(":")?.trim()
 
-                    if (authHeader != "Basic $expectedToken") {
+                    if (!java.security.MessageDigest.isEqual((authHeader ?: "").toByteArray(Charsets.UTF_8), "Basic $expectedToken".toByteArray(Charsets.UTF_8))) {
                         SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.AUTH_407, target, "Invalid proxy auth")
                         val response = "HTTP/1.1 407 Proxy Authentication Required\r\n" +
                             "Proxy-Authenticate: Basic realm=\"SmartProxy\"\r\n" +

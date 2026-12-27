@@ -701,6 +701,9 @@ class MainActivity : AppCompatActivity() {
             stopService(serviceIntent)
         } else {
             ContextCompat.startForegroundService(this, serviceIntent)
+            if (!ProxyConfig.isAuthEnabled(this)) {
+                Toast.makeText(this, if (isCurrentLangPersian()) "هشدار: پروکسی بدون رمز روی شبکه محلی باز است" else "Warning: proxy is open on the local network without a password", Toast.LENGTH_LONG).show()
+            }
             refreshGeoLocation()
         }
         handler.postDelayed({

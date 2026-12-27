@@ -80,9 +80,10 @@ object GeminiClient {
 
     fun discoverAvailableModels(apiKey: String): Pair<List<String>, String?> {
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                setRequestProperty("x-goog-api-key", apiKey)
                 connectTimeout = 8000
                 readTimeout = 10000
             }
@@ -161,13 +162,14 @@ object GeminiClient {
             attempts++
             val start = System.currentTimeMillis()
             try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 8000
                     readTimeout = 10000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("x-goog-api-key", key)
                 }
                 val body = JSONObject().put(
                     "contents",

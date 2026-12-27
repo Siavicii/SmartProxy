@@ -4,10 +4,10 @@ import android.content.Context
 
 /** Generates the PAC auto-config script from routing rules. */
 object PacScript {
-    fun generatePacScript(context: Context, ip: String, port: Int): String {
-        val directDomains = ProxyConfig.getDirectDomains(context)
-        val proxyDomains = ProxyConfig.getProxyDomains(context)
-        val blockedDomains = ProxyConfig.getBlockedDomains(context)
+    fun generatePacScript(context: Context, ip: String, port: Int): String =
+        buildPacScript(ProxyConfig.getDirectDomains(context), ProxyConfig.getProxyDomains(context), ProxyConfig.getBlockedDomains(context), ip, port)
+
+    fun buildPacScript(directDomains: List<String>, proxyDomains: List<String>, blockedDomains: List<String>, ip: String, port: Int): String {
 
         val blockedChecks = blockedDomains
             .filter { it.isNotBlank() }
