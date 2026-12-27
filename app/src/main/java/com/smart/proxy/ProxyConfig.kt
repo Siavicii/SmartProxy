@@ -72,7 +72,10 @@ object ProxyConfig {
         prefs(context).edit().putBoolean(KEY_KILL_SWITCH, enabled).apply()
     }
 
-    fun isDirectSocketBypassEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_DIRECT_SOCKET, true)
+    // Default OFF: on filtered networks a direct socket can connect and upload
+    // while responses never return (upload works, download does not). Users who
+    // want split-tunnel direct routing can enable it explicitly in settings.
+    fun isDirectSocketBypassEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_DIRECT_SOCKET, false)
 
     fun isSmartFailoverEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_SMART_FAILOVER, true)
 
