@@ -7,7 +7,7 @@ object PacScript {
     fun generatePacScript(context: Context, ip: String, port: Int): String =
         buildPacScript(ProxyConfig.getDirectDomains(context), ProxyConfig.getProxyDomains(context), ProxyConfig.getBlockedDomains(context), ip, port)
 
-    fun buildPacScript(directDomains: List<String>, proxyDomains: List<String>, blockedDomains: List<String>, ip: String, port: Int): String {
+    fun buildPacScript(directDomains: Collection<String>, proxyDomains: Collection<String>, blockedDomains: Collection<String>, ip: String, port: Int): String {
 
         val blockedChecks = blockedDomains
             .filter { it.isNotBlank() }
@@ -87,7 +87,4 @@ object PacScript {
         """.trimIndent()
     }
 
-    // ==================== 5. PER-DEVICE + GLOBAL ANOMALY MONITOR ====================
-
-    @Synchronized
 }

@@ -1,6 +1,8 @@
 package com.smart.proxy
 
 import java.io.OutputStream
+import java.util.Locale
+import java.util.UUID
 
 /** Local setup endpoints: PAC file, setup page, Windows bat, Apple profile. */
 object SetupPages {
