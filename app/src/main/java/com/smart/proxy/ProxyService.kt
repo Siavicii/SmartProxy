@@ -198,6 +198,10 @@ class ProxyService : Service() {
             ?: PeerIdentity.canonical(socket.inetAddress?.hostAddress)
 
     private fun bindClientToLan(clientSocket: Socket, ip: String) {
+        // FdSocket accepted from the LAN-bound listener already inherits the
+        // LAN network mark; re-binding it via Network.bindSocket(Socket)
+        // is unnecessary and can fail on the fd impl.
+        if (clientSocket is FdSocket) return
         try {
             val isLan = ip.startsWith("127.") || ProxyConfig.isRfc1918PrivateIpv4(ip)
             if (!isLan || !ProxyConfig.isVpnActive(this)) return
@@ -229,8 +233,29 @@ class ProxyService : Service() {
         val lanIp = ProxyConfig.getLocalHotspotIp()
         var bound = false
         var error: String? = null
+        // Regression restore (v2.4.0 was healthy): with NO VPN, use the exact
+        // old path — plain wildcard ServerSocket on all interfaces, normal
+        // accepted Sockets. The fd/LAN-IP-only listener introduced for VPN
+        // compatibility broke the plain LAN path (clients on other
+        // interfaces/IPs never reached the handler; traffic stayed zero).
+        if (!ProxyConfig.isVpnActive(this)) {
+            val plain = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(port))
+            }
+            val status = "$proto *:$port all interfaces (no VPN)"
+            if (proto == "HTTP") { httpListenerStatus = status; httpListenerBoundToLan = true }
+            else { socksListenerStatus = status; socksListenerBoundToLan = true }
+            listenerBindError = ""
+            Log.i("SmartProxy", "Listener $status")
+            return plain
+        }
         val server: ServerSocket = try {
-            val (sock, ok) = LanBoundServerSocket.create(port, lanIp, lan)
+            // VPN active: fd listener marked to the LAN network BEFORE listen
+            // (SYN-ACK stays off the TUN), but bound to the wildcard address
+            // so every local interface (Wi-Fi/hotspot/USB) can reach it,
+            // like the old wildcard listener.
+            val (sock, ok) = LanBoundServerSocket.create(port, null, lan)
             bound = ok
             if (!ok) error = if (lan == null) "no Wi-Fi/Ethernet network found" else "LAN network bind not applied"
             sock
@@ -257,7 +282,7 @@ class ProxyService : Service() {
                 throw e2
             }
         }
-        val status = ProxyConfig.formatListenerStatus(proto, lanIp, port, label, bound, error)
+        val status = ProxyConfig.formatListenerStatus(proto, null, port, label, bound, error)
         if (proto == "HTTP") { httpListenerStatus = status; httpListenerBoundToLan = bound }
         else { socksListenerStatus = status; socksListenerBoundToLan = bound }
         if (!bound && error != null) listenerBindError = error else if (bound) listenerBindError = ""
@@ -857,13 +882,14 @@ class ProxyService : Service() {
                 recordUpstreamError("Upstream timeout for $effectiveHost")
             }
         } catch (e: Exception) {
+            Log.e("SmartProxy", "SOCKS5 handler failed for $clientIp -> $effectiveHost", e)
+            recordUpstreamError("SOCKS5 handler failed (${e.message ?: e.javaClass.simpleName})")
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
             if (effectiveHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(
                     this, effectiveHost, false, System.currentTimeMillis() - startTime,
                     SmartAiEngine.ErrorType.CONNECT_FAIL, e.message ?: "SOCKS5 fail"
                 )
-                recordUpstreamError("Upstream failed for $effectiveHost: ${e.message ?: e.javaClass.simpleName}")
             }
         } finally {
             activeConnections.decrementAndGet()

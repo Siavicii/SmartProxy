@@ -100,22 +100,26 @@ class FdSocket(private val fdImpl: FdSocketImpl) : Socket(fdImpl) {
     fun peerHostAddress(): String = PeerIdentity.canonical(fdImpl.peerAddress()?.hostAddress)
     fun peerPortValue(): Int = fdImpl.peerPortValue()
 
-    init {
-        // Mark as connected/bound so Socket state checks behave.
-        try {
-            val m = Socket::class.java.getDeclaredMethod("setConnected")
-            m.isAccessible = true
-            m.invoke(this)
-        } catch (_: Exception) {
-            // State flags are advisory for our handlers; streams still work.
-        }
-        try {
-            val m = Socket::class.java.getDeclaredMethod("setBound")
-            m.isAccessible = true
-            m.invoke(this)
-        } catch (_: Exception) {
-        }
-    }
+    // Do NOT rely on reflective Socket.setConnected()/setBound(): on modern
+    // Android hidden-API enforcement can silently refuse them, after which
+    // Socket.getInputStream() throws "Socket is not connected" and every
+    // accepted client dies before a single byte moves (device row shown,
+    // traffic zero). Override the state/stream surface directly instead.
+    override fun isConnected(): Boolean = !fdImpl.isClosedValue()
+    override fun isBound(): Boolean = true
+    override fun isClosed(): Boolean = fdImpl.isClosedValue()
+    override fun getInputStream(): InputStream = fdImpl.getInputStream()
+    override fun getOutputStream(): OutputStream = fdImpl.getOutputStream()
+    override fun getInetAddress(): InetAddress? = fdImpl.peerAddress()
+    override fun getPort(): Int = fdImpl.peerPortValue()
+    override fun getLocalPort(): Int = fdImpl.localPortValue()
+    override fun shutdownInput() = fdImpl.shutdownInput()
+    override fun shutdownOutput() = fdImpl.shutdownOutput()
+    override fun close() = fdImpl.close()
+    override fun setSoTimeout(timeout: Int) = fdImpl.setOption(SocketOptions.SO_TIMEOUT, timeout)
+    override fun getSoTimeout(): Int = fdImpl.getOption(SocketOptions.SO_TIMEOUT) as Int
+    override fun setTcpNoDelay(on: Boolean) = fdImpl.setOption(SocketOptions.TCP_NODELAY, on)
+    override fun setKeepAlive(on: Boolean) = fdImpl.setOption(SocketOptions.SO_KEEPALIVE, on)
 }
 
 class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
