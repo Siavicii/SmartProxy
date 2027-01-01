@@ -13,14 +13,19 @@ import kotlin.concurrent.thread
 
 /** Checks GitHub releases for a newer SmartProxy version. */
 object UpdateChecker {
-    const val CURRENT_VERSION = "2.5.0"
+    /** Installed versionName from the package itself — never a hardcoded copy that can go stale. */
+    fun currentVersion(context: Context): String = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
+    } catch (e: Exception) { "0" }
     private const val API = "https://api.github.com/repos/Siavicii/SmartProxy/releases/latest"
     private const val RELEASES = "https://github.com/Siavicii/SmartProxy/releases/latest"
     @Volatile private var checked = false
 
-    fun isNewer(latest: String, current: String = CURRENT_VERSION): Boolean {
-        val a = latest.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
-        val b = current.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+    fun isNewer(latest: String, current: String): Boolean {
+        fun parts(v: String) = v.trim().removePrefix("v").removePrefix("V")
+            .substringBefore("-").substringBefore("+")
+            .split(".").map { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+        val a = parts(latest); val b = parts(current)
         for (i in 0 until maxOf(a.size, b.size)) {
             val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
@@ -45,7 +50,7 @@ object UpdateChecker {
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val tag = json.optString("tag_name")
                 val releaseUrl = json.optString("html_url").ifEmpty { RELEASES }
-                if (tag.isNotEmpty() && isNewer(tag)) {
+                if (tag.isNotEmpty() && isNewer(tag, currentVersion(context))) {
                     (context as? android.app.Activity)?.runOnUiThread {
                         val fa = ProxyConfig.isPersianLocale(context)
                         AlertDialog.Builder(context)
@@ -71,8 +76,8 @@ object UpdateChecker {
         (context as? android.app.Activity)?.runOnUiThread {
             val fa = ProxyConfig.isPersianLocale(context)
             val msg = when {
-                upToDate && fa -> "SmartProxy به‌روز است (نسخه $CURRENT_VERSION)"
-                upToDate -> "SmartProxy is up to date ($CURRENT_VERSION)"
+                upToDate && fa -> "SmartProxy به‌روز است (نسخه ${currentVersion(context)})"
+                upToDate -> "SmartProxy is up to date (${currentVersion(context)})"
                 fa -> "بررسی آپدیت ممکن نشد؛ اینترنت را بررسی کنید"
                 else -> "Could not check for updates; check your connection"
             }
