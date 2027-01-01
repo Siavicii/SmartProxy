@@ -102,6 +102,6 @@
     <string name="vpn_mode_excluded">روشن (مستثنا از VPN؛ خروجی بسته به VPN)</string>
     <string name="vpn_mode_off">خاموش (مستقیم)</string>
     <string name="tether_line">هات‌اسپات/USB: ‏%1$s:%2$d (HTTP) — ویندوز را به هات‌اسپات گوشی یا USB tethering وصل کن و همین آدرس را بگذار</string>
-    <string name="windbro_guide">⚠️ این VPN (مثل WindBro) دور زدن LAN را مسدود می‌کند (EPERM) و split tunnel ندارد؛ پس ویندوز روی همان وای‌فای به پروکسی نمی‌رسد. راه‌های عملی: ۱) هات‌اسپات گوشی را روشن کن، ویندوز را به آن وصل کن و پروکسی را روی آدرس هات‌اسپات/USB بالا بگذار. ۲) یا USB tethering با همان آدرس. ۳) یا VPN دارای Allow LAN (مثل Windscribe).</string>
+    <string name="windbro_guide">⚠️ این VPN (مثل WindBro) دور زدن LAN را مسدود می‌کند (EPERM) و split tunnel ندارد. روی گوشی واقعی تست شد: ویندوز نه روی همان وای‌فای به پروکسی می‌رسد و هات‌اسپات/USB هم می‌تواند همین‌طور fail شود؛ پاسخ (SYN-ACK) داخل TUN گرفتار می‌شود (پینگ سالم، TCP ناموفق). این محدودیت اندروید/VPN است، نه اشتباه تنظیمات. راه‌های مطمئن: ۱) VPN دارای Allow LAN / allowBypass (مثل Windscribe). ۲) اجرای VPN روی خود ویندوز. ۳) درخواست از توسعه‌دهنده WindBro برای افزودن allowBypass یا split tunnel.</string>
     <string name="excluded_ok">SmartProxy از VPN مستثناست: شنونده LAN کار می‌کند و خروجی صریحاً به شبکه VPN بسته می‌شود (بدون نشت مستقیم).</string>
 </resources>

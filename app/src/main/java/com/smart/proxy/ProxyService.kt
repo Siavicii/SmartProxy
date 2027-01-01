@@ -216,9 +216,10 @@ class ProxyService : Service() {
         } catch (e: Exception) {
             // Fallback: wildcard listener on ALL interfaces. When the VPN
             // refuses the Wi-Fi bind (EPERM, no allowBypass/split tunnel,
-            // e.g. WindBro), LAN replies still enter the TUN, but clients
-            // on the phone hotspot / USB tethering interface can reach
-            // this listener and their replies use the local tether route.
+            // e.g. WindBro), LAN replies still enter the TUN. Verified on
+            // a real phone (hotspot client, ping OK, TCP failed, no
+            // inbound): the SYN-ACK on the tether interface is captured
+            // by the TUN too, so hotspot/USB is NOT a reliable path.
             error = "fd listener failed (${e.message ?: e.javaClass.simpleName}); all-interfaces fallback (hotspot/USB)"
             Log.w("SmartProxy", "$proto fd listener failed, falling back", e)
             try {

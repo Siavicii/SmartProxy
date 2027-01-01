@@ -102,6 +102,6 @@
     <string name="vpn_mode_excluded">ON (excluded from VPN; outbound bound to VPN)</string>
     <string name="vpn_mode_off">OFF (direct)</string>
     <string name="tether_line">Hotspot/USB: %1$s:%2$d (HTTP) — connect Windows to the phone hotspot or USB tethering and use this address</string>
-    <string name="windbro_guide">⚠️ This VPN (e.g. WindBro) blocks LAN bypass (EPERM) and has no split tunnel, so Windows on the same Wi-Fi cannot reach the proxy. Working paths: 1) Turn ON the phone hotspot, connect Windows to it, set proxy to the Hotspot/USB address above. 2) Or USB tethering with the same address. 3) Or a VPN with Allow LAN (e.g. Windscribe).</string>
+    <string name="windbro_guide">⚠️ This VPN (e.g. WindBro) blocks LAN bypass (EPERM) and has no split tunnel. Verified on a real phone: Windows cannot reach the proxy on the same Wi-Fi, and hotspot/USB tethering can fail the same way — the reply (SYN-ACK) is captured by the TUN (ping works, TCP fails). This is an Android/VPN limit, not a settings mistake. Reliable paths: 1) A VPN with Allow LAN / allowBypass (e.g. Windscribe). 2) Run the VPN on Windows itself. 3) Ask the WindBro developer to add allowBypass or split tunnel.</string>
     <string name="excluded_ok">SmartProxy is excluded from the VPN: LAN listener works, outbound is bound explicitly to the VPN network (no direct leak).</string>
 </resources>
