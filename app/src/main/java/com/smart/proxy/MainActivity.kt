@@ -1106,6 +1106,8 @@ class MainActivity : AppCompatActivity() {
         val renderKey = buildString {
             append(ConnectedDevicesTracker.revision.get()); append(ProxyService.lastInboundAttempt)
             append(ProxyService.httpListenerStatus); append(ProxyService.socksListenerStatus)
+            append(ProxyService.listenerBindError); append(ProxyService.lastUpstreamError)
+            append(ProxyConfig.getTetherIp()); append(ProxyConfig.vpnMode(this@MainActivity))
             append('|')
             for (d in devices) {
                 append(d.ip).append(':').append(ProxyConfig.formatBytes(d.totalBytes.get())).append(';')
@@ -1120,10 +1122,23 @@ class MainActivity : AppCompatActivity() {
             val ip = ProxyConfig.getLocalHotspotIp() ?: "?"
             val port = ProxyConfig.getPort(this)
             val last = ProxyService.lastInboundAttempt.ifEmpty { "-" }
+            val mode = ProxyConfig.vpnMode(this)
+            val tetherIp = ProxyConfig.getTetherIp()
+            val extra = buildString {
+                if (tetherIp != null) append("\n" + getString(R.string.tether_line, tetherIp, port))
+                if (ProxyConfig.needsTetherWorkaround(mode, ProxyService.listenerBindError)) {
+                    append("\n" + getString(R.string.windbro_guide))
+                } else if (mode == ProxyConfig.VpnMode.EXCLUDED_FROM_VPN) {
+                    append("\n" + getString(R.string.excluded_ok))
+                }
+                if (ProxyService.lastUpstreamError.isNotEmpty()) {
+                    append("\n⚠️ " + ProxyService.lastUpstreamError)
+                }
+            }
             tvNoDevices.text = "LAN: $ip:$port (HTTP) • SOCKS5: ${ProxyConfig.getSocksPort(this)}\n" +
                 "${ProxyService.httpListenerStatus}\n${ProxyService.socksListenerStatus}\n" +
                 "Last inbound: $last\n" +
-                "Windows test: ping $ip  |  Test-NetConnection $ip -Port $port"
+                "Windows test: ping $ip  |  Test-NetConnection $ip -Port $port" + extra
             tvNoDevices.setTextIsSelectable(true)
             tvNoDevices.visibility = View.VISIBLE
             layoutDevicesList.removeAllViews()
@@ -1290,10 +1305,10 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     if (vpnActive) "VPN Active • Tap to refresh" else "Online • Tap to refresh"
                 }
-                val vpnLabel = when {
-                    !vpnActive -> "OFF (direct)"
-                    ProxyConfig.isVpnDefaultNetwork(this) -> "ON (TUN)"
-                    else -> "ON (excluded? remove SmartProxy from VPN exclusions)"
+                val vpnLabel = when (ProxyConfig.vpnMode(this)) {
+                    ProxyConfig.VpnMode.NO_VPN -> getString(R.string.vpn_mode_off)
+                    ProxyConfig.VpnMode.INSIDE_TUN -> getString(R.string.vpn_mode_tun)
+                    ProxyConfig.VpnMode.EXCLUDED_FROM_VPN -> getString(R.string.vpn_mode_excluded)
                 }
                 tvLocationSub.text = "HTTP: ${localIp ?: "---"}:$httpPort • SOCKS5: $socksPort • VPN: $vpnLabel"
             }

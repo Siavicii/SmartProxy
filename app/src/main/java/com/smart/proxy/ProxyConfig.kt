@@ -358,6 +358,64 @@ object ProxyConfig {
         else -> UpstreamStrategy.BIND_VPN_ONLY
     }
 
+    enum class VpnMode { NO_VPN, INSIDE_TUN, EXCLUDED_FROM_VPN }
+
+    /** Pure mode detection (unit-tested). */
+    fun selectVpnMode(vpnPresent: Boolean, vpnIsDefault: Boolean): VpnMode = when {
+        !vpnPresent -> VpnMode.NO_VPN
+        vpnIsDefault -> VpnMode.INSIDE_TUN
+        else -> VpnMode.EXCLUDED_FROM_VPN
+    }
+
+    fun vpnMode(context: Context): VpnMode = selectVpnMode(
+        vpnPresent = getVpnNetwork(context) != null || isVpnActive(context),
+        vpnIsDefault = isVpnDefaultNetwork(context)
+    )
+
+    /**
+     * True when the LAN listener bind was refused by Android (EPERM): the VPN
+     * does not allow bypassing its tunnel (no allowBypass / no split tunnel,
+     * e.g. WindBro). No app-side trick (separate process, requestNetwork
+     * NOT_VPN) can bind the underlying Wi-Fi in that state; the working
+     * paths are a tether interface (hotspot/USB) or a VPN with Allow LAN.
+     */
+    fun isBindRefused(error: String?): Boolean =
+        error != null && (error.contains("EPERM") || error.contains("Operation not permitted"))
+
+    fun needsTetherWorkaround(mode: VpnMode, listenerError: String?): Boolean =
+        mode == VpnMode.INSIDE_TUN && isBindRefused(listenerError)
+
+    /** Tether (hotspot/USB) interface names: clients reach the phone here. */
+    fun isTetherInterface(name: String): Boolean {
+        val n = name.lowercase(Locale.US)
+        return n.contains("ap") || n.contains("swlan") || n.contains("softap") ||
+            n.startsWith("rndis") || n.startsWith("usb") || n == "wlan1" || n.startsWith("ncm")
+    }
+
+    /** IPv4 of the hotspot/USB tether interface, or null when tethering is off. */
+    fun getTetherIp(): String? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                if (!isTetherInterface(iface.name)) continue
+                val addresses = iface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val addr = addresses.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (isRfc1918PrivateIpv4(ip)) return ip
+                    }
+                }
+            }
+            null
+        } catch (e: Exception) {
+            Log.w("SmartProxy", "ProxyConfig: tether ip failed", e)
+            null
+        }
+    }
+
     /** sing-box/WindBro FakeIP range 198.18.0.0/15 (pure, unit-tested). */
     fun isFakeIpv4(ip: String): Boolean {
         val parts = ip.split(".")

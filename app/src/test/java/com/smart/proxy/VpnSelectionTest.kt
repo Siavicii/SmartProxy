@@ -41,4 +41,25 @@ class VpnSelectionTest {
     @Test fun empty() {
         assertEquals(-1, ProxyConfig.selectVpnCandidate(emptyList()))
     }
+    @Test fun vpnModes() {
+        assertEquals(ProxyConfig.VpnMode.NO_VPN, ProxyConfig.selectVpnMode(false, false))
+        assertEquals(ProxyConfig.VpnMode.INSIDE_TUN, ProxyConfig.selectVpnMode(true, true))
+        assertEquals(ProxyConfig.VpnMode.EXCLUDED_FROM_VPN, ProxyConfig.selectVpnMode(true, false))
+    }
+    @Test fun epermNeedsTetherWorkaroundOnlyInsideTun() {
+        val err = "fd listener failed (Binding socket to network 181 failed: EPERM (Operation not permitted))"
+        assertEquals(true, ProxyConfig.isBindRefused(err))
+        assertEquals(true, ProxyConfig.needsTetherWorkaround(ProxyConfig.VpnMode.INSIDE_TUN, err))
+        assertEquals(false, ProxyConfig.needsTetherWorkaround(ProxyConfig.VpnMode.EXCLUDED_FROM_VPN, err))
+        assertEquals(false, ProxyConfig.needsTetherWorkaround(ProxyConfig.VpnMode.INSIDE_TUN, null))
+        assertEquals(false, ProxyConfig.isBindRefused("Address already in use"))
+    }
+    @Test fun tetherInterfaces() {
+        assertEquals(true, ProxyConfig.isTetherInterface("ap0"))
+        assertEquals(true, ProxyConfig.isTetherInterface("swlan0"))
+        assertEquals(true, ProxyConfig.isTetherInterface("rndis0"))
+        assertEquals(true, ProxyConfig.isTetherInterface("usb0"))
+        assertEquals(false, ProxyConfig.isTetherInterface("wlan0"))
+        assertEquals(false, ProxyConfig.isTetherInterface("tun0"))
+    }
 }

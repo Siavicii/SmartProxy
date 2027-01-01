@@ -98,4 +98,10 @@
     <string name="direct_added">Direct: %1$s</string>
     <string name="session_zero">0 B this session</string>
     <string name="devices_zero">CONNECTED DEVICES (0)</string>
+    <string name="vpn_mode_tun">ON (TUN)</string>
+    <string name="vpn_mode_excluded">ON (excluded from VPN; outbound bound to VPN)</string>
+    <string name="vpn_mode_off">OFF (direct)</string>
+    <string name="tether_line">Hotspot/USB: %1$s:%2$d (HTTP) — connect Windows to the phone hotspot or USB tethering and use this address</string>
+    <string name="windbro_guide">⚠️ This VPN (e.g. WindBro) blocks LAN bypass (EPERM) and has no split tunnel, so Windows on the same Wi-Fi cannot reach the proxy. Working paths: 1) Turn ON the phone hotspot, connect Windows to it, set proxy to the Hotspot/USB address above. 2) Or USB tethering with the same address. 3) Or a VPN with Allow LAN (e.g. Windscribe).</string>
+    <string name="excluded_ok">SmartProxy is excluded from the VPN: LAN listener works, outbound is bound explicitly to the VPN network (no direct leak).</string>
 </resources>

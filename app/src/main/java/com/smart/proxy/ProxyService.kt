@@ -67,6 +67,10 @@ class ProxyService : Service() {
         @Volatile var lastInboundAttempt: String = ""
         @Volatile var httpListenerStatus: String = ""
         @Volatile var socksListenerStatus: String = ""
+        @Volatile var httpListenerBoundToLan: Boolean = false
+        @Volatile var socksListenerBoundToLan: Boolean = false
+        @Volatile var listenerBindError: String = ""
+        @Volatile var lastUpstreamError: String = ""
         fun recordInbound(proto: String, ip: String, note: String) {
             val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
             lastInboundAttempt = "$t $proto $ip $note"
@@ -205,14 +209,17 @@ class ProxyService : Service() {
             if (!ok) error = if (lan == null) "no Wi-Fi/Ethernet network found" else "LAN network bind not applied"
             sock
         } catch (e: Exception) {
-            // Fallback: plain listener bound to the LAN IP specifically.
-            error = "fd listener failed (${e.message ?: e.javaClass.simpleName}); LAN-IP fallback"
+            // Fallback: wildcard listener on ALL interfaces. When the VPN
+            // refuses the Wi-Fi bind (EPERM, no allowBypass/split tunnel,
+            // e.g. WindBro), LAN replies still enter the TUN, but clients
+            // on the phone hotspot / USB tethering interface can reach
+            // this listener and their replies use the local tether route.
+            error = "fd listener failed (${e.message ?: e.javaClass.simpleName}); all-interfaces fallback (hotspot/USB)"
             Log.w("SmartProxy", "$proto fd listener failed, falling back", e)
             try {
                 ServerSocket().apply {
                     reuseAddress = true
-                    if (lanIp != null) bind(InetSocketAddress(java.net.InetAddress.getByName(lanIp), port))
-                    else bind(InetSocketAddress(port))
+                    bind(InetSocketAddress(port))
                 }
             } catch (e2: Exception) {
                 val status = ProxyConfig.formatListenerStatus(
@@ -224,7 +231,9 @@ class ProxyService : Service() {
             }
         }
         val status = ProxyConfig.formatListenerStatus(proto, lanIp, port, label, bound, error)
-        if (proto == "HTTP") httpListenerStatus = status else socksListenerStatus = status
+        if (proto == "HTTP") { httpListenerStatus = status; httpListenerBoundToLan = bound }
+        else { socksListenerStatus = status; socksListenerBoundToLan = bound }
+        if (!bound && error != null) listenerBindError = error else if (bound) listenerBindError = ""
         Log.i("SmartProxy", "Listener $status")
         return server
     }
@@ -474,21 +483,19 @@ class ProxyService : Service() {
             }
             ProxyConfig.UpstreamStrategy.BIND_VPN_ONLY -> {
                 if (vpnNet == null) {
-                    throw java.io.IOException(
-                        "VPN is active but SmartProxy is outside its tunnel. " +
-                        "Remove SmartProxy from the VPN app's excluded-apps list, then retry. " +
-                        "Direct fallback is blocked to avoid leaking traffic outside the VPN."
-                    )
+                    lastUpstreamError = "VPN active but its network is not visible to SmartProxy; " +
+                        "outbound bind impossible. Direct fallback blocked (no leak)."
+                    throw java.io.IOException(lastUpstreamError)
                 }
                 try {
-                    connectBoundToVpn(vpnNet, connectHost, port, timeoutMs)
+                    val sock = connectBoundToVpn(vpnNet, connectHost, port, timeoutMs)
+                    lastUpstreamError = ""
+                    sock
                 } catch (e: Exception) {
-                    throw java.io.IOException(
-                        "Could not enter the active VPN tunnel (${e.message}). " +
-                        "SmartProxy is probably excluded from that VPN; remove it from " +
-                        "the VPN app's excluded-apps list. Direct fallback is blocked " +
-                        "to avoid leaking traffic outside the VPN.", e
-                    )
+                    lastUpstreamError = "Outbound bind to the VPN network failed (${e.message}). " +
+                        "SmartProxy is excluded from that VPN and Android refused entering its " +
+                        "tunnel explicitly; direct fallback is blocked to avoid leaking traffic."
+                    throw java.io.IOException(lastUpstreamError, e)
                 }
             }
         }
