@@ -434,6 +434,23 @@ object ProxyConfig {
         return a == 198 && b in 18..19
     }
 
+    /**
+     * Order upstream candidate addresses for excluded-from-VPN mode
+     * (pure, unit-tested): real IPv4 first, then FakeIP IPv4 (its domain
+     * mapping may be missing when the DNS answer did not pass through the
+     * VPN's FakeIP DNS, which black-holes the connection: upload flows,
+     * download stays zero), then IPv6. Duplicates removed, order stable.
+     */
+    fun orderUpstreamAddresses(addresses: List<String>): List<String> {
+        val unique = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        fun rank(ip: String): Int = when {
+            ip.contains(":") -> 2
+            isFakeIpv4(ip) -> 1
+            else -> 0
+        }
+        return unique.sortedBy { rank(it) }
+    }
+
     fun getUnderlyingDirectNetwork(context: Context): Network? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return null

@@ -539,34 +539,93 @@ class ProxyService : Service() {
         }
     }
 
-    /** Prefer IPv4 (FakeIP TUNs are IPv4-first; an IPv6 answer often dead-ends). */
-    private fun preferIpv4(addresses: Array<InetAddress>): InetAddress? =
-        addresses.firstOrNull { it is java.net.Inet4Address } ?: addresses.firstOrNull()
-
-    private fun connectPlain(connectHost: String, port: Int, timeoutMs: Int): Socket {
-        val resolved = preferIpv4(InetAddress.getAllByName(connectHost))
-            ?: throw UnknownHostException(connectHost)
-        val sock = Socket()
-        try {
-            sock.connect(InetSocketAddress(resolved, port), timeoutMs)
-            return sock
-        } catch (e: Exception) {
-            try { sock.close() } catch (_: Exception) {}
-            throw e
+    /**
+     * Try every candidate address in order (real IPv4, FakeIP IPv4, IPv6)
+     * with a short per-address timeout instead of betting everything on the
+     * first DNS answer. Excluded-from-VPN failure seen on Arman VPN: the
+     * first answer (FakeIP/IPv6) black-holed — client upload flowed,
+     * download stayed exactly zero — while another address would answer.
+     */
+    private fun connectToCandidates(
+        connectHost: String,
+        port: Int,
+        timeoutMs: Int,
+        candidates: List<InetAddress>,
+        newSocket: () -> Socket
+    ): Socket {
+        val byIp = candidates.associateBy { it.hostAddress ?: "" }
+        val ordered = ProxyConfig.orderUpstreamAddresses(byIp.keys.toList())
+            .mapNotNull { byIp[it] }
+        if (ordered.isEmpty()) throw UnknownHostException(connectHost)
+        val perAddressTimeout = minOf(timeoutMs, 5000)
+        var lastError: Exception? = null
+        val tried = mutableListOf<String>()
+        for (addr in ordered) {
+            val sock = newSocket()
+            try {
+                sock.connect(InetSocketAddress(addr, port), perAddressTimeout)
+                return sock
+            } catch (e: Exception) {
+                tried += "${addr.hostAddress} (${e.javaClass.simpleName}: ${e.message})"
+                lastError = e
+                try { sock.close() } catch (_: Exception) {}
+            }
         }
+        throw java.io.IOException(
+            "All upstream addresses failed for $connectHost:$port — tried ${tried.joinToString(", ")}",
+            lastError
+        )
     }
 
+    private fun connectPlain(connectHost: String, port: Int, timeoutMs: Int): Socket =
+        connectToCandidates(
+            connectHost, port, timeoutMs,
+            InetAddress.getAllByName(connectHost).toList()
+        ) { Socket() }
+
     private fun connectBoundToVpn(vpnNet: Network, connectHost: String, port: Int, timeoutMs: Int): Socket {
-        val resolved = preferIpv4(vpnNet.getAllByName(connectHost))
-            ?: throw UnknownHostException(connectHost)
-        val sock = vpnNet.socketFactory.createSocket()
-        try {
-            sock.connect(InetSocketAddress(resolved, port), timeoutMs)
-            return sock
+        // Primary: DNS through the VPN network, socket bound to the VPN.
+        val vpnCandidates = try {
+            vpnNet.getAllByName(connectHost).toList()
         } catch (e: Exception) {
-            try { sock.close() } catch (_: Exception) {}
-            throw e
+            emptyList()
         }
+        var primaryError: Exception? = null
+        if (vpnCandidates.isNotEmpty()) {
+            try {
+                return connectToCandidates(connectHost, port, timeoutMs, vpnCandidates) {
+                    vpnNet.socketFactory.createSocket()
+                }
+            } catch (e: Exception) {
+                primaryError = e
+            }
+        }
+        // Fallback: resolve with system DNS but STILL connect bound to the
+        // VPN network (no direct socket, no traffic leak). This fixes the
+        // FakeIP-without-mapping black hole: a real IP entering the TUN is
+        // sniffed/routed by domain, while a stale FakeIP goes nowhere.
+        val systemCandidates = try {
+            InetAddress.getAllByName(connectHost).toList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val alreadyTried = vpnCandidates.mapNotNull { it.hostAddress }.toSet()
+        val fresh = systemCandidates.filter { (it.hostAddress ?: "") !in alreadyTried }
+        if (fresh.isNotEmpty()) {
+            try {
+                return connectToCandidates(connectHost, port, timeoutMs, fresh) {
+                    vpnNet.socketFactory.createSocket()
+                }
+            } catch (e: Exception) {
+                throw java.io.IOException(
+                    "VPN-bound upstream failed for $connectHost:$port. " +
+                        "VPN DNS path: ${primaryError?.message ?: "no answer"}. " +
+                        "System-DNS addresses via VPN: ${e.message}",
+                    e
+                )
+            }
+        }
+        throw primaryError ?: UnknownHostException(connectHost)
     }
 
     /**
@@ -867,7 +926,7 @@ class ProxyService : Service() {
                     rOut.flush()
                 }
 
-                tunnelSockets(client, remote, input, output, clientIp, routeThrottleKb)
+                tunnelSockets(client, remote, input, output, clientIp, routeThrottleKb, effectiveHost)
             }
         } catch (e: UnknownHostException) {
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
@@ -1123,7 +1182,7 @@ class ProxyService : Service() {
                         rOut.flush()
                     }
 
-                    tunnelSockets(client, remote, clientIn, clientOut, clientIp, routeThrottleKb)
+                    tunnelSockets(client, remote, clientIn, clientOut, clientIp, routeThrottleKb, effectiveHost)
                 }
             } else {
                 val url = parsedHttpUrl!!
@@ -1204,7 +1263,7 @@ class ProxyService : Service() {
                         remoteOut.flush()
                     }
 
-                    tunnelSockets(client, remote, clientIn, clientOut, clientIp, routeThrottleKb)
+                    tunnelSockets(client, remote, clientIn, clientOut, clientIp, routeThrottleKb, effectiveHost)
                 }
             }
         } catch (e: UnknownHostException) {
@@ -1220,6 +1279,8 @@ class ProxyService : Service() {
                 recordUpstreamError("Upstream timeout for $effectiveHost")
             }
         } catch (e: Exception) {
+            Log.e("SmartProxy", "HTTP handler failed for $clientIp -> $effectiveHost", e)
+            recordUpstreamError("HTTP upstream failed for ${effectiveHost.ifEmpty { targetHost }} (${e.message ?: e.javaClass.simpleName})")
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
             if (effectiveHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(this, effectiveHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.CONNECT_FAIL, e.message ?: "Connect failed")
@@ -1305,7 +1366,8 @@ class ProxyService : Service() {
         clientIn: InputStream,
         clientOut: OutputStream,
         clientIp: String,
-        routeThrottleKb: Int
+        routeThrottleKb: Int,
+        host: String = ""
     ) {
         try { client.soTimeout = 120000 } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         try { remote.soTimeout = 120000 } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
@@ -1321,7 +1383,18 @@ class ProxyService : Service() {
         } catch (_: RejectedExecutionException) {
             null
         }
+        val downloadBefore = downloadBytes.get()
+        val uploadBefore = uploadBytes.get()
         pipe(remoteIn, clientOut, downloadBytes, clientIp, client, remote, routeThrottleKb)
+        // Black-hole signature (excluded-from-VPN): client bytes went up,
+        // upstream returned exactly nothing. Surface it instead of silence.
+        if (downloadBytes.get() == downloadBefore && uploadBytes.get() > uploadBefore && host.isNotEmpty()) {
+            recordUpstreamError(
+                "Upstream returned no data for $host (upload flowed, download zero). " +
+                    "If SmartProxy is excluded from the VPN, the VPN may refuse bound sockets; " +
+                    "try including SmartProxy in the VPN or use a VPN with Allow LAN."
+            )
+        }
         try { client.shutdownOutput() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         try { t1?.get(15, TimeUnit.SECONDS) } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         try { remote.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }

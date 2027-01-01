@@ -38,6 +38,16 @@ class VpnSelectionTest {
         assertEquals(false, ProxyConfig.isFakeIpv4("8.8.8.8"))
         assertEquals(false, ProxyConfig.isFakeIpv4("bad"))
     }
+    @Test fun upstreamAddressOrder() {
+        // Excluded-from-VPN black hole: FakeIP/IPv6 first answer must not
+        // win over a real IPv4; duplicates removed.
+        assertEquals(
+            listOf("93.184.216.34", "198.18.0.5", "2606:2800:220:1:248:1893:25c8:1946"),
+            ProxyConfig.orderUpstreamAddresses(listOf(
+                "2606:2800:220:1:248:1893:25c8:1946", "198.18.0.5",
+                "93.184.216.34", "93.184.216.34", " ")))
+        assertEquals(emptyList<String>(), ProxyConfig.orderUpstreamAddresses(emptyList()))
+    }
     @Test fun empty() {
         assertEquals(-1, ProxyConfig.selectVpnCandidate(emptyList()))
     }
