@@ -1,0 +1,295 @@
+package com.smart.proxy
+
+import android.net.Network
+import android.os.Build
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
+import java.io.FileDescriptor
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketAddress
+import java.net.SocketException
+import java.net.SocketImpl
+import java.net.SocketOptions
+import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
+
+/**
+ * Listening socket whose file descriptor is bound to the underlying
+ * Wi-Fi/Ethernet [Network] BEFORE bind/listen.
+ *
+ * Android has no Network.bindSocket(ServerSocket); the FileDescriptor
+ * overload (API 23+) is the supported route. Binding only the accepted
+ * socket is too late: the initial SYN-ACK is routed by the listening
+ * socket, and under a TUN VPN with strict_route (WindBro/sing-box) it
+ * enters the tunnel, so LAN clients see ping succeed but the TCP
+ * handshake never completes. Accepted sockets inherit the network mark.
+ */
+class LanBoundServerSocket private constructor(
+    private val impl: FdSocketImpl
+) : ServerSocket(impl) {
+
+    override fun accept(): Socket {
+        val peer = InetSocketAddress(0)
+        val clientFd = try {
+            Os.accept(impl.fd, peer)
+        } catch (e: ErrnoException) {
+            throw SocketException("accept failed: ${e.message}").apply { initCause(e) }
+        }
+        val clientImpl = FdSocketImpl(clientFd)
+        clientImpl.setPeer(peer.address, peer.port, localPort)
+        return FdSocket(clientImpl)
+    }
+
+    companion object {
+        /**
+         * Create, network-bind, address-bind and listen. Returns the socket
+         * and whether the LAN network bind succeeded.
+         */
+        fun create(port: Int, lanIp: String?, lanNetwork: Network?): Pair<LanBoundServerSocket, Boolean> {
+            val fd = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_STREAM, 0)
+            var boundToLan = false
+            try {
+                Os.setsockoptInt(fd, OsConstants.SOL_SOCKET, OsConstants.SO_REUSEADDR, 1)
+                if (lanNetwork != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    lanNetwork.bindSocket(fd)
+                    boundToLan = true
+                }
+                val bindAddr = lanIp?.let { InetAddress.getByName(it) }
+                    ?: InetAddress.getByName("0.0.0.0")
+                Os.bind(fd, bindAddr, port)
+                Os.listen(fd, 128)
+            } catch (e: Exception) {
+                try { Os.close(fd) } catch (_: Exception) {}
+                throw e
+            }
+            val impl = FdSocketImpl(fd)
+            impl.setLocalPort(port)
+            return LanBoundServerSocket(impl) to boundToLan
+        }
+    }
+}
+
+class FdSocket(private val fdImpl: FdSocketImpl) : Socket(fdImpl) {
+    init {
+        // Mark as connected/bound so Socket state checks behave.
+        try {
+            val m = Socket::class.java.getDeclaredMethod("setConnected")
+            m.isAccessible = true
+            m.invoke(this)
+        } catch (_: Exception) {
+            // State flags are advisory for our handlers; streams still work.
+        }
+        try {
+            val m = Socket::class.java.getDeclaredMethod("setBound")
+            m.isAccessible = true
+            m.invoke(this)
+        } catch (_: Exception) {
+        }
+    }
+}
+
+class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
+
+    @Volatile private var closed = false
+    @Volatile private var soTimeoutMs = 0
+    private var input: InputStream? = null
+    private var output: OutputStream? = null
+
+    fun setPeer(addr: InetAddress?, peerPort: Int, local: Int) {
+        address = addr
+        port = peerPort
+        localport = local
+    }
+
+    fun setLocalPort(local: Int) {
+        localport = local
+    }
+
+    override fun create(stream: Boolean) {
+        // fd is supplied by the factory / accept; nothing to create.
+    }
+
+    override fun connect(host: String, port: Int) {
+        connect(InetSocketAddress(InetAddress.getByName(host), port), 0)
+    }
+
+    override fun connect(address: InetAddress, port: Int) {
+        connect(InetSocketAddress(address, port), 0)
+    }
+
+    override fun connect(address: SocketAddress, timeout: Int) {
+        val isa = address as InetSocketAddress
+        try {
+            Os.connect(fd, isa.address, isa.port)
+        } catch (e: ErrnoException) {
+            throw SocketException("connect failed: ${e.message}").apply { initCause(e) }
+        }
+        this.address = isa.address
+        this.port = isa.port
+    }
+
+    override fun bind(host: InetAddress, port: Int) {
+        try {
+            Os.bind(fd, host, port)
+        } catch (e: ErrnoException) {
+            throw SocketException("bind failed: ${e.message}").apply { initCause(e) }
+        }
+        localport = port
+    }
+
+    override fun listen(backlog: Int) {
+        try {
+            Os.listen(fd, backlog)
+        } catch (e: ErrnoException) {
+            throw SocketException("listen failed: ${e.message}").apply { initCause(e) }
+        }
+    }
+
+    override fun accept(s: SocketImpl) {
+        // LanBoundServerSocket overrides accept() and never calls this.
+        throw SocketException("accept via LanBoundServerSocket only")
+    }
+
+    override fun getInputStream(): InputStream {
+        input?.let { return it }
+        val stream = object : InputStream() {
+            override fun read(): Int {
+                val one = ByteArray(1)
+                val n = read(one, 0, 1)
+                return if (n < 0) -1 else one[0].toInt() and 0xFF
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                val timeout = soTimeoutMs
+                if (timeout > 0) {
+                    val pfd = StructPollfd()
+                    pfd.fd = fd
+                    pfd.events = OsConstants.POLLIN.toShort()
+                    val ready = try {
+                        Os.poll(arrayOf(pfd), timeout)
+                    } catch (e: ErrnoException) {
+                        throw IOException("poll failed: ${e.message}", e)
+                    }
+                    if (ready == 0) throw SocketTimeoutException("Read timed out")
+                }
+                val buffer = ByteBuffer.wrap(b, off, len)
+                val n = try {
+                    Os.read(fd, buffer)
+                } catch (e: ErrnoException) {
+                    if (closed) return -1
+                    throw IOException("read failed: ${e.message}", e)
+                }
+                return if (n == 0) -1 else n
+            }
+
+            override fun available(): Int = this@FdSocketImpl.available()
+            override fun close() = this@FdSocketImpl.close()
+        }
+        input = stream
+        return stream
+    }
+
+    override fun getOutputStream(): OutputStream {
+        output?.let { return it }
+        val stream = object : OutputStream() {
+            override fun write(b: Int) {
+                write(byteArrayOf(b.toByte()), 0, 1)
+            }
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                var written = 0
+                while (written < len) {
+                    val buffer = ByteBuffer.wrap(b, off + written, len - written)
+                    val n = try {
+                        Os.write(fd, buffer)
+                    } catch (e: ErrnoException) {
+                        throw IOException("write failed: ${e.message}", e)
+                    }
+                    if (n <= 0) throw IOException("write returned $n")
+                    written += n
+                }
+            }
+
+            override fun close() = this@FdSocketImpl.close()
+        }
+        output = stream
+        return stream
+    }
+
+    override fun available(): Int {
+        val pfd = StructPollfd()
+        pfd.fd = fd
+        pfd.events = OsConstants.POLLIN.toShort()
+        return try {
+            if (Os.poll(arrayOf(pfd), 0) > 0) 1 else 0
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        try { Os.close(fd) } catch (_: Exception) {}
+    }
+
+    override fun shutdownInput() {
+        try { Os.shutdown(fd, OsConstants.SHUT_RD) } catch (_: Exception) {}
+    }
+
+    override fun shutdownOutput() {
+        try { Os.shutdown(fd, OsConstants.SHUT_WR) } catch (_: Exception) {}
+    }
+
+    override fun sendUrgentData(data: Int) {
+        // Not used by the proxy handlers.
+    }
+
+    override fun getOption(optID: Int): Any {
+        return when (optID) {
+            SocketOptions.SO_TIMEOUT -> soTimeoutMs
+            SocketOptions.TCP_NODELAY -> false
+            SocketOptions.SO_KEEPALIVE -> false
+            SocketOptions.SO_REUSEADDR -> true
+            SocketOptions.SO_LINGER -> -1
+            SocketOptions.SO_RCVBUF, SocketOptions.SO_SNDBUF -> 65536
+            else -> throw SocketException("Unsupported option $optID")
+        }
+    }
+
+    override fun setOption(optID: Int, value: Any?) {
+        when (optID) {
+            SocketOptions.SO_TIMEOUT -> soTimeoutMs = (value as? Int) ?: 0
+            SocketOptions.TCP_NODELAY -> try {
+                Os.setsockoptInt(
+                    fd, OsConstants.IPPROTO_TCP, OsConstants.TCP_NODELAY,
+                    if (value == true) 1 else 0
+                )
+            } catch (_: Exception) {}
+            SocketOptions.SO_KEEPALIVE -> try {
+                Os.setsockoptInt(
+                    fd, OsConstants.SOL_SOCKET, OsConstants.SO_KEEPALIVE,
+                    if (value == true) 1 else 0
+                )
+            } catch (_: Exception) {}
+            SocketOptions.SO_REUSEADDR -> try {
+                Os.setsockoptInt(
+                    fd, OsConstants.SOL_SOCKET, OsConstants.SO_REUSEADDR,
+                    if (value == true) 1 else 0
+                )
+            } catch (_: Exception) {}
+            else -> {
+                // Ignore options the proxy does not rely on (linger, buffers).
+            }
+        }
+    }
+}

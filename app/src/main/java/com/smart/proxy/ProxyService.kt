@@ -194,37 +194,36 @@ class ProxyService : Service() {
      * TcpTestSucceeded: False). Upstream sockets still use the VPN.
      */
     private fun createBoundListener(port: Int, proto: String): ServerSocket {
-        val server = ServerSocket()
-        server.reuseAddress = true
         val lan = ProxyConfig.getLanNetwork(this)
         val label = ProxyConfig.lanNetworkLabel(this, lan)
+        val lanIp = ProxyConfig.getLocalHotspotIp()
         var bound = false
         var error: String? = null
-        if (lan != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                lan.bindSocket(server)
-                bound = true
-            } catch (e: Exception) {
-                error = "LAN bind failed: ${e.message ?: e.javaClass.simpleName}"
-                Log.w("SmartProxy", "$proto listener LAN bind failed", e)
-            }
-        } else if (lan == null) {
-            error = "no Wi-Fi/Ethernet network found"
-        }
-        try {
-            server.bind(InetSocketAddress(port))
+        val server: ServerSocket = try {
+            val (sock, ok) = LanBoundServerSocket.create(port, lanIp, lan)
+            bound = ok
+            if (!ok) error = if (lan == null) "no Wi-Fi/Ethernet network found" else "LAN network bind not applied"
+            sock
         } catch (e: Exception) {
-            val status = ProxyConfig.formatListenerStatus(
-                proto, ProxyConfig.getLocalHotspotIp(), port, label, bound,
-                "listen failed: ${e.message ?: e.javaClass.simpleName}"
-            )
-            if (proto == "HTTP") httpListenerStatus = status else socksListenerStatus = status
-            try { server.close() } catch (_: Exception) {}
-            throw e
+            // Fallback: plain listener bound to the LAN IP specifically.
+            error = "fd listener failed (${e.message ?: e.javaClass.simpleName}); LAN-IP fallback"
+            Log.w("SmartProxy", "$proto fd listener failed, falling back", e)
+            try {
+                ServerSocket().apply {
+                    reuseAddress = true
+                    if (lanIp != null) bind(InetSocketAddress(java.net.InetAddress.getByName(lanIp), port))
+                    else bind(InetSocketAddress(port))
+                }
+            } catch (e2: Exception) {
+                val status = ProxyConfig.formatListenerStatus(
+                    proto, lanIp, port, label, false,
+                    "listen failed: ${e2.message ?: e2.javaClass.simpleName}"
+                )
+                if (proto == "HTTP") httpListenerStatus = status else socksListenerStatus = status
+                throw e2
+            }
         }
-        val status = ProxyConfig.formatListenerStatus(
-            proto, ProxyConfig.getLocalHotspotIp(), port, label, bound, error
-        )
+        val status = ProxyConfig.formatListenerStatus(proto, lanIp, port, label, bound, error)
         if (proto == "HTTP") httpListenerStatus = status else socksListenerStatus = status
         Log.i("SmartProxy", "Listener $status")
         return server
