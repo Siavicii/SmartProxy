@@ -65,6 +65,8 @@ class ProxyService : Service() {
         @Volatile
         var activeSocksPort: Int = 8081
         @Volatile var lastInboundAttempt: String = ""
+        @Volatile var httpListenerStatus: String = ""
+        @Volatile var socksListenerStatus: String = ""
         fun recordInbound(proto: String, ip: String, note: String) {
             val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
             lastInboundAttempt = "$t $proto $ip $note"
@@ -103,6 +105,8 @@ class ProxyService : Service() {
 
     private var statsScheduler: ScheduledExecutorService? = null
     private var vpnCallback: ConnectivityManager.NetworkCallback? = null
+    private var lanCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var listenerRestartScheduled = false
     private var lastDownBytes: Long = 0
     private var lastUpBytes: Long = 0
     private var tickCount = 0
@@ -172,9 +176,71 @@ class ProxyService : Service() {
             val ip = clientSocket.inetAddress?.hostAddress ?: return
             val isLan = ip.startsWith("127.") || ProxyConfig.isRfc1918PrivateIpv4(ip)
             if (!isLan || !ProxyConfig.isVpnActive(this)) return
-            ProxyConfig.getUnderlyingDirectNetwork(this)?.bindSocket(clientSocket)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                (ProxyConfig.getLanNetwork(this) ?: ProxyConfig.getUnderlyingDirectNetwork(this))
+                    ?.bindSocket(clientSocket)
+            }
         } catch (e: Exception) {
             Log.w("SmartProxy", "LAN reply bind failed (continuing)", e)
+        }
+    }
+
+    /**
+     * Create a listener bound to the underlying Wi-Fi/Ethernet network
+     * BEFORE listen. Binding only the accepted socket is too late: the
+     * initial SYN-ACK is routed by the listening socket, and under a TUN
+     * VPN with strict_route (WindBro/sing-box) it enters the tunnel and
+     * the TCP handshake from LAN clients never completes (ping works,
+     * TcpTestSucceeded: False). Upstream sockets still use the VPN.
+     */
+    private fun createBoundListener(port: Int, proto: String): ServerSocket {
+        val server = ServerSocket()
+        server.reuseAddress = true
+        val lan = ProxyConfig.getLanNetwork(this)
+        val label = ProxyConfig.lanNetworkLabel(this, lan)
+        var bound = false
+        var error: String? = null
+        if (lan != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                lan.bindSocket(server)
+                bound = true
+            } catch (e: Exception) {
+                error = "LAN bind failed: ${e.message ?: e.javaClass.simpleName}"
+                Log.w("SmartProxy", "$proto listener LAN bind failed", e)
+            }
+        } else if (lan == null) {
+            error = "no Wi-Fi/Ethernet network found"
+        }
+        try {
+            server.bind(InetSocketAddress(port))
+        } catch (e: Exception) {
+            val status = ProxyConfig.formatListenerStatus(
+                proto, ProxyConfig.getLocalHotspotIp(), port, label, bound,
+                "listen failed: ${e.message ?: e.javaClass.simpleName}"
+            )
+            if (proto == "HTTP") httpListenerStatus = status else socksListenerStatus = status
+            try { server.close() } catch (_: Exception) {}
+            throw e
+        }
+        val status = ProxyConfig.formatListenerStatus(
+            proto, ProxyConfig.getLocalHotspotIp(), port, label, bound, error
+        )
+        if (proto == "HTTP") httpListenerStatus = status else socksListenerStatus = status
+        Log.i("SmartProxy", "Listener $status")
+        return server
+    }
+
+    /** Rebuild listeners after VPN/Wi-Fi change so they re-bind to the fresh LAN network. */
+    private fun scheduleListenerRestart(reason: String) {
+        if (!isRunning || listenerRestartScheduled) return
+        listenerRestartScheduled = true
+        controlExecutor.execute {
+            try { Thread.sleep(800) } catch (_: Exception) {}
+            listenerRestartScheduled = false
+            if (isRunning && boundHttpPort > 0 && boundSocksPort > 0) {
+                Log.i("SmartProxy", "Rebuilding listeners: $reason")
+                startListeners(boundHttpPort, boundSocksPort)
+            }
         }
     }
 
@@ -196,8 +262,9 @@ class ProxyService : Service() {
                 .build()
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    // New/changed VPN: no manual restart needed. New upstream
-                    // sockets pick the fresh VPN network per connection.
+                    // New/changed VPN: rebuild LAN listeners so SYN-ACKs
+                    // stay on Wi-Fi under the new TUN routing.
+                    scheduleListenerRestart("VPN available")
                     GeoIpDetector.lastDetected = null
                     controlExecutor.execute {
                         try { Thread.sleep(1500) } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
@@ -209,6 +276,7 @@ class ProxyService : Service() {
                     updateNotification()
                 }
                 override fun onLost(network: Network) {
+                    scheduleListenerRestart("VPN lost")
                     GeoIpDetector.lastDetected = null
                     controlExecutor.execute {
                         GeoIpDetector.detect(this@ProxyService)
@@ -218,6 +286,17 @@ class ProxyService : Service() {
             }
             vpnCallback = cb
             cm.registerNetworkCallback(req, cb)
+            val lanReq = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            val lanCb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = scheduleListenerRestart("LAN available")
+                override fun onLost(network: Network) = scheduleListenerRestart("LAN lost")
+            }
+            lanCallback = lanCb
+            cm.registerNetworkCallback(lanReq, lanCb)
         } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
     }
 
@@ -265,10 +344,7 @@ class ProxyService : Service() {
     private fun startHttpServer(port: Int, gen: Int) {
         var server: ServerSocket? = null
         try {
-            server = ServerSocket().apply {
-                reuseAddress = true
-                bind(InetSocketAddress(port))
-            }
+            server = createBoundListener(port, "HTTP")
             httpServerSocket = server
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
@@ -292,10 +368,7 @@ class ProxyService : Service() {
     private fun startSocks5Server(port: Int, gen: Int) {
         var server: ServerSocket? = null
         try {
-            server = ServerSocket().apply {
-                reuseAddress = true
-                bind(InetSocketAddress(port))
-            }
+            server = createBoundListener(port, "SOCKS5")
             socksServerSocket = server
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
@@ -1216,12 +1289,11 @@ class ProxyService : Service() {
         isRunning = false
         listenerGeneration.incrementAndGet()
         statsScheduler?.shutdownNow()
-        vpnCallback?.let {
-            try {
-                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                cm?.unregisterNetworkCallback(it)
-            } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
-        }
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            vpnCallback?.let { cm?.unregisterNetworkCallback(it) }
+            lanCallback?.let { cm?.unregisterNetworkCallback(it) }
+        } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         try { httpServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         try { socksServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         controlExecutor.shutdownNow()

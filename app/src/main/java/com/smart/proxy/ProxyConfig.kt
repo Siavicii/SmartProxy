@@ -389,6 +389,44 @@ object ProxyConfig {
         return cellularFallback
     }
 
+    /**
+     * Underlying LAN network (Wi-Fi/Ethernet, never VPN) for inbound
+     * listeners. Unlike [getUnderlyingDirectNetwork] this does not require
+     * INTERNET capability: a Wi-Fi LAN without internet must still accept
+     * proxy clients from the same network.
+     */
+    fun getLanNetwork(context: Context): Network? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        @Suppress("DEPRECATION")
+        for (network in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(network) ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            ) return network
+        }
+        return null
+    }
+
+    fun lanNetworkLabel(context: Context, network: Network?): String {
+        if (network == null) return "all interfaces"
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = cm?.getNetworkCapabilities(network)
+        return when {
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "Ethernet"
+            else -> "LAN"
+        }
+    }
+
+    fun formatListenerStatus(proto: String, ip: String?, port: Int, label: String, boundToLan: Boolean, error: String?): String {
+        val addr = if (ip.isNullOrBlank()) "*:$port" else "$ip:$port"
+        val bind = if (boundToLan) "bound to $label" else "NOT bound to LAN ($label)"
+        val err = if (error.isNullOrBlank()) "" else " — $error"
+        return "$proto $addr $bind$err"
+    }
+
     fun isRfc1918PrivateIpv4(ip: String): Boolean {
         val parts = ip.split(".")
         if (parts.size != 4) return false

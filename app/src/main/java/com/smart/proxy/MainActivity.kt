@@ -1105,6 +1105,7 @@ class MainActivity : AppCompatActivity() {
         val devices = ConnectedDevicesTracker.getDevicesSnapshot()
         val renderKey = buildString {
             append(ConnectedDevicesTracker.revision.get()); append(ProxyService.lastInboundAttempt)
+            append(ProxyService.httpListenerStatus); append(ProxyService.socksListenerStatus)
             append('|')
             for (d in devices) {
                 append(d.ip).append(':').append(ProxyConfig.formatBytes(d.totalBytes.get())).append(';')
@@ -1120,6 +1121,7 @@ class MainActivity : AppCompatActivity() {
             val port = ProxyConfig.getPort(this)
             val last = ProxyService.lastInboundAttempt.ifEmpty { "-" }
             tvNoDevices.text = "LAN: $ip:$port (HTTP) • SOCKS5: ${ProxyConfig.getSocksPort(this)}\n" +
+                "${ProxyService.httpListenerStatus}\n${ProxyService.socksListenerStatus}\n" +
                 "Last inbound: $last\n" +
                 "Windows test: ping $ip  |  Test-NetConnection $ip -Port $port"
             tvNoDevices.setTextIsSelectable(true)
