@@ -416,6 +416,14 @@ object ProxyConfig {
         }
     }
 
+    /** Same /24 subnet (pure, unit-tested): LAN client vs tether client. */
+    fun sameSubnet24(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val pa = a.split("."); val pb = b.split(".")
+        if (pa.size != 4 || pb.size != 4) return false
+        return pa.take(3) == pb.take(3)
+    }
+
     /** sing-box/WindBro FakeIP range 198.18.0.0/15 (pure, unit-tested). */
     fun isFakeIpv4(ip: String): Boolean {
         val parts = ip.split(".")

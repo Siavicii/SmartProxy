@@ -180,6 +180,11 @@ class ProxyService : Service() {
             val ip = clientSocket.inetAddress?.hostAddress ?: return
             val isLan = ip.startsWith("127.") || ProxyConfig.isRfc1918PrivateIpv4(ip)
             if (!isLan || !ProxyConfig.isVpnActive(this)) return
+            // Hotspot/USB tether clients: replies must stay on the tether
+            // interface; binding them to Wi-Fi would break the connection.
+            val tetherIp = ProxyConfig.getTetherIp()
+            if (tetherIp != null && ProxyConfig.sameSubnet24(ip, tetherIp) &&
+                !ProxyConfig.sameSubnet24(ip, ProxyConfig.getLocalHotspotIp())) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 (ProxyConfig.getLanNetwork(this) ?: ProxyConfig.getUnderlyingDirectNetwork(this))
                     ?.bindSocket(clientSocket)

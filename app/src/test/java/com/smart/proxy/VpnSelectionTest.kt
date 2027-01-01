@@ -62,4 +62,9 @@ class VpnSelectionTest {
         assertEquals(false, ProxyConfig.isTetherInterface("wlan0"))
         assertEquals(false, ProxyConfig.isTetherInterface("tun0"))
     }
+    @Test fun sameSubnet() {
+        assertEquals(true, ProxyConfig.sameSubnet24("192.168.43.10", "192.168.43.1"))
+        assertEquals(false, ProxyConfig.sameSubnet24("192.168.43.10", "192.168.1.6"))
+        assertEquals(false, ProxyConfig.sameSubnet24(null, "192.168.1.6"))
+    }
 }
