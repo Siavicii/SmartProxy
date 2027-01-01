@@ -133,7 +133,7 @@ class ProxyService : Service() {
             registerUniversalVpnWatcher()
             startStatsLoop()
             controlExecutor.execute {
-                GeoIpDetector.detect()
+                GeoIpDetector.detect(this@ProxyService)
                 updateNotification()
             }
             startListeners(configuredPort, configuredSocksPort)
@@ -172,15 +172,24 @@ class ProxyService : Service() {
                 .build()
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    // New/changed VPN: no manual restart needed. New upstream
+                    // sockets pick the fresh VPN network per connection.
+                    GeoIpDetector.lastDetected = null
                     controlExecutor.execute {
                         try { Thread.sleep(1500) } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
-                        GeoIpDetector.detect()
+                        GeoIpDetector.detect(this@ProxyService)
                         updateNotification()
                     }
                 }
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    updateNotification()
+                }
                 override fun onLost(network: Network) {
                     GeoIpDetector.lastDetected = null
-                    updateNotification()
+                    controlExecutor.execute {
+                        GeoIpDetector.detect(this@ProxyService)
+                        updateNotification()
+                    }
                 }
             }
             vpnCallback = cb
@@ -300,15 +309,38 @@ class ProxyService : Service() {
         }
     }
 
+    /**
+     * Connect through the active VPN tunnel of ANY VPN app by binding the
+     * socket (and its DNS resolution) to the VPN Network explicitly.
+     * Without a VPN this is a plain direct connection. If the network
+     * changed under us (VPN switched/reconnected), retry once with a
+     * freshly selected network so no manual restart is needed.
+     */
     private fun connectViaDefaultTunnel(connectHost: String, port: Int, timeoutMs: Int): Socket {
-        val sock = Socket()
-        try {
-            sock.connect(InetSocketAddress(connectHost, port), timeoutMs)
-            return sock
-        } catch (e: Exception) {
-            try { sock.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
-            throw e
+        var lastError: Exception? = null
+        repeat(2) { attempt ->
+            val vpnNet = ProxyConfig.getVpnNetwork(this)
+            val sock = try {
+                vpnNet?.socketFactory?.createSocket() ?: Socket()
+            } catch (e: Exception) { Socket() }
+            try {
+                val address = if (vpnNet != null) {
+                    InetSocketAddress(vpnNet.getByName(connectHost), port)
+                } else {
+                    InetSocketAddress(connectHost, port)
+                }
+                sock.connect(address, timeoutMs)
+                return sock
+            } catch (e: Exception) {
+                try { sock.close() } catch (e2: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e2) }
+                lastError = e
+                if (attempt == 0 && vpnNet != null) {
+                    // VPN may have just switched; re-select and try once more.
+                    try { Thread.sleep(400) } catch (_: Exception) {}
+                } else throw e
+            }
         }
+        throw lastError ?: java.io.IOException("connect failed")
     }
 
     /**

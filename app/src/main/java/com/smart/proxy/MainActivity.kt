@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestAi: Button
     private lateinit var tvAiTestResult: TextView
     private lateinit var btnSaveSettings: Button
+    private lateinit var btnCheckUpdate: Button
 
     private val bgExecutor = Executors.newFixedThreadPool(3)
     private val handler = Handler(Looper.getMainLooper())
@@ -222,6 +223,7 @@ class MainActivity : AppCompatActivity() {
         btnTestAi = findViewById(R.id.btnTestAi)
         tvAiTestResult = findViewById(R.id.tvAiTestResult)
         btnSaveSettings = findViewById(R.id.btnSaveSettings)
+        btnCheckUpdate = findViewById(R.id.btnCheckUpdate)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -407,6 +409,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        btnCheckUpdate.setOnClickListener {
+            UpdateChecker.check(this, force = true, manual = true)
+        }
         btnSaveSettings.setOnClickListener {
             animateButtonTap(it)
             saveAllSettings()
@@ -1041,7 +1046,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshGeoLocation() {
         bgExecutor.execute {
-            GeoIpDetector.detect()
+            GeoIpDetector.detect(this@MainActivity)
             safeUi { updateUi() }
         }
     }
@@ -1267,7 +1272,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     if (vpnActive) "VPN Active • Tap to refresh" else "Online • Tap to refresh"
                 }
-                tvLocationSub.text = "HTTP: ${localIp ?: "---"}:$httpPort • SOCKS5: $socksPort"
+                tvLocationSub.text = "HTTP: ${localIp ?: "---"}:$httpPort • SOCKS5: $socksPort • VPN: ${if (vpnActive) "ON" else "OFF (direct)"}"
             }
         } else {
             lastRenderedCountryCode = ""

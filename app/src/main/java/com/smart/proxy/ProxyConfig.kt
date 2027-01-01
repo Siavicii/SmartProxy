@@ -294,6 +294,43 @@ object ProxyConfig {
             }
     }
 
+    /** Pure selection logic (unit-tested): index of best VPN candidate or -1. */
+    fun selectVpnCandidate(candidates: List<Triple<Boolean, Boolean, Boolean>>): Int {
+        // Triple(isVpn, hasInternet, validated)
+        var best = -1; var bestScore = -1
+        candidates.forEachIndexed { i, (isVpn, internet, validated) ->
+            if (!isVpn) return@forEachIndexed
+            val score = (if (internet) 2 else 0) + (if (validated) 1 else 0)
+            if (score > bestScore) { bestScore = score; best = i }
+        }
+        return best
+    }
+
+    /**
+     * The active VPN network of ANY Android VPN app (Windscribe, WireGuard,
+     * OpenVPN, V2Ray/Xray, Outline, Proton, ...), or null when no VPN is up.
+     * Upstream sockets must be bound to this network explicitly: relying on
+     * the process default network only worked with VPNs that also became the
+     * default network for this app (e.g. Windscribe); other VPNs left proxy
+     * traffic outside the tunnel.
+     */
+    fun getVpnNetwork(context: Context): Network? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        @Suppress("DEPRECATION")
+        val networks = cm.allNetworks.toList()
+        val flags = networks.map { network ->
+            val caps = cm.getNetworkCapabilities(network)
+            Triple(
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
+                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            )
+        }
+        val idx = selectVpnCandidate(flags)
+        return if (idx >= 0) networks[idx] else null
+    }
+
     fun getUnderlyingDirectNetwork(context: Context): Network? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return null

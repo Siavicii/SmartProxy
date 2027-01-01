@@ -87,6 +87,7 @@
     <string name="ai_testing">Testing Gemini API connection...</string>
     <string name="ai_test_empty">Enter your Gemini API key first.</string>
     <string name="btn_save_settings">Save Settings</string>
+    <string name="btn_check_update">Check for updates</string>
     <string name="settings_saved">Settings saved</string>
     <string name="info_dialog_title">SmartProxy v2.0 • Universal VPN &amp; AI Guide</string>
     <string name="info_dialog_body">1. Connect any VPN app on your phone or Android TV (V2Ray, WireGuard, OpenVPN, etc.) and enable Allow LAN.\n2. Open http://IP:Port/setup or scan the QR code for 1-click Windows (.bat) and iPhone/iPad/Mac (.mobileconfig) Smart PAC installation.\n3. Zero-MITM TLS SNI extracts real domain names even on raw IP connections, while AI Failover automatically heals sanctioned (403/451) or filtered routes.\n4. Enable AI Hotspot Data Saver in Security to throttle heavy background Windows/OS updates.</string>

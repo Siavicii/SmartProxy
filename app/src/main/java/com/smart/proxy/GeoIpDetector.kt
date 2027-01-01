@@ -2,6 +2,7 @@ package com.smart.proxy
 
 import android.util.Log
 
+import android.content.Context
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -25,10 +26,19 @@ object GeoIpDetector {
 
     private val detectingLock = AtomicBoolean(false)
 
+    @Volatile
+    private var exitNetwork: android.net.Network? = null
+
+    private fun open(url: String): HttpURLConnection {
+        val net = exitNetwork
+        return (if (net != null) net.openConnection(URL(url)) else URL(url).openConnection()) as HttpURLConnection
+    }
+
     val isDetecting: Boolean
         get() = detectingLock.get()
 
-    fun detect(): GeoInfo? {
+    fun detect(context: Context? = null): GeoInfo? {
+        exitNetwork = context?.let { ProxyConfig.getVpnNetwork(it) }
         if (!detectingLock.compareAndSet(false, true)) {
             return lastDetected
         }
@@ -51,7 +61,7 @@ object GeoIpDetector {
 
     private fun fetchFromIpWhoIs(): GeoInfo? {
         return try {
-            val conn = (URL("https://ipwho.is/").openConnection() as HttpURLConnection).apply {
+            val conn = open("https://ipwho.is/").apply {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
@@ -75,7 +85,7 @@ object GeoIpDetector {
 
     private fun fetchFromIpApi(): GeoInfo? {
         return try {
-            val conn = (URL("https://ipapi.co/json/").openConnection() as HttpURLConnection).apply {
+            val conn = open("https://ipapi.co/json/").apply {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
