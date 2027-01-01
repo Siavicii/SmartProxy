@@ -36,6 +36,12 @@ object ProxyConfig {
     private const val KEY_SMART_FAILOVER = "ai_smart_failover"
     private const val KEY_DATA_SAVER = "ai_hotspot_data_saver"
     private const val KEY_THREAT_GUARD = "ai_threat_guard"
+    private const val KEY_UPSTREAM_ENABLED = "upstream_enabled"
+    private const val KEY_UPSTREAM_TYPE = "upstream_type"
+    private const val KEY_UPSTREAM_HOST = "upstream_host"
+    private const val KEY_UPSTREAM_PORT = "upstream_port"
+    private const val KEY_UPSTREAM_USERNAME = "upstream_username"
+    private const val KEY_UPSTREAM_PASSWORD = "upstream_password"
 
     const val ACCENT_LIME = "#C6FF00"
     const val ACCENT_CYAN = "#00E5FF"
@@ -96,6 +102,40 @@ object ProxyConfig {
 
     fun setThreatGuardEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_THREAT_GUARD, enabled).apply()
+    }
+
+    /**
+     * Upstream proxy chaining (e.g. Arman VPN's own LAN proxy
+     * phone-LAN-IP:10810). Default OFF so the healthy no-VPN and inside-TUN
+     * paths are unchanged; when ON, outbound traffic is chained through it
+     * with no direct fallback. Password is Keystore-encrypted like the rest.
+     */
+    fun getUpstreamProxy(context: Context): UpstreamProxy.Config {
+        val p = prefs(context)
+        val rawPass = p.getString(KEY_UPSTREAM_PASSWORD, "") ?: ""
+        val plainPass = if (rawPass.isEmpty()) "" else SecretVault.decrypt(rawPass)
+        if (rawPass.isNotEmpty() && !rawPass.startsWith("enc:")) {
+            p.edit().putString(KEY_UPSTREAM_PASSWORD, SecretVault.encrypt(plainPass)).apply()
+        }
+        return UpstreamProxy.Config(
+            enabled = p.getBoolean(KEY_UPSTREAM_ENABLED, false),
+            type = UpstreamProxy.parseType(p.getString(KEY_UPSTREAM_TYPE, "SOCKS5")),
+            host = p.getString(KEY_UPSTREAM_HOST, "") ?: "",
+            port = p.getInt(KEY_UPSTREAM_PORT, 10810),
+            username = p.getString(KEY_UPSTREAM_USERNAME, "") ?: "",
+            password = plainPass
+        )
+    }
+
+    fun saveUpstreamProxy(context: Context, config: UpstreamProxy.Config) {
+        prefs(context).edit()
+            .putBoolean(KEY_UPSTREAM_ENABLED, config.enabled)
+            .putString(KEY_UPSTREAM_TYPE, config.type.name)
+            .putString(KEY_UPSTREAM_HOST, config.host.trim())
+            .putInt(KEY_UPSTREAM_PORT, config.port)
+            .putString(KEY_UPSTREAM_USERNAME, config.username.trim())
+            .putString(KEY_UPSTREAM_PASSWORD, SecretVault.encrypt(config.password))
+            .apply()
     }
 
     fun isAuthEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTH_ENABLED, false)

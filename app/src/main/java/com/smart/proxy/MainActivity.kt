@@ -105,6 +105,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAiTestResult: TextView
     private lateinit var btnSaveSettings: Button
     private lateinit var btnCheckUpdate: Button
+    private lateinit var tvUpstreamGuide: TextView
+    private lateinit var switchUpstream: MaterialSwitch
+    private lateinit var btnUpstreamSocks: TextView
+    private lateinit var btnUpstreamHttp: TextView
+    private lateinit var etUpstreamHost: EditText
+    private lateinit var etUpstreamPort: EditText
+    private lateinit var etUpstreamUser: EditText
+    private lateinit var etUpstreamPass: EditText
+    private lateinit var btnUpstreamArman: Button
+    private lateinit var btnUpstreamTest: Button
+    private lateinit var tvUpstreamStatus: TextView
+    private var upstreamType: UpstreamProxy.Type = UpstreamProxy.Type.SOCKS5
 
     private val bgExecutor = Executors.newFixedThreadPool(3)
     private val handler = Handler(Looper.getMainLooper())
@@ -233,6 +245,17 @@ class MainActivity : AppCompatActivity() {
         tvAiTestResult = findViewById(R.id.tvAiTestResult)
         btnSaveSettings = findViewById(R.id.btnSaveSettings)
         btnCheckUpdate = findViewById(R.id.btnCheckUpdate)
+        tvUpstreamGuide = findViewById(R.id.tvUpstreamGuide)
+        switchUpstream = findViewById(R.id.switchUpstream)
+        btnUpstreamSocks = findViewById(R.id.btnUpstreamSocks)
+        btnUpstreamHttp = findViewById(R.id.btnUpstreamHttp)
+        etUpstreamHost = findViewById(R.id.etUpstreamHost)
+        etUpstreamPort = findViewById(R.id.etUpstreamPort)
+        etUpstreamUser = findViewById(R.id.etUpstreamUser)
+        etUpstreamPass = findViewById(R.id.etUpstreamPass)
+        btnUpstreamArman = findViewById(R.id.btnUpstreamArman)
+        btnUpstreamTest = findViewById(R.id.btnUpstreamTest)
+        tvUpstreamStatus = findViewById(R.id.tvUpstreamStatus)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -435,12 +458,36 @@ class MainActivity : AppCompatActivity() {
         switchThreatGuard.setOnCheckedChangeListener(onSwitchChanged)
         switchAuth.setOnCheckedChangeListener(onSwitchChanged)
         switchAutoBoot.setOnCheckedChangeListener(onSwitchChanged)
+        switchUpstream.setOnCheckedChangeListener(onSwitchChanged)
+        btnUpstreamSocks.setOnClickListener {
+            upstreamType = UpstreamProxy.Type.SOCKS5
+            refreshUpstreamTypeUi()
+            if (!isSyncingUiFromConfig) saveAllSettings(silent = true)
+        }
+        btnUpstreamHttp.setOnClickListener {
+            upstreamType = UpstreamProxy.Type.HTTP
+            refreshUpstreamTypeUi()
+            if (!isSyncingUiFromConfig) saveAllSettings(silent = true)
+        }
+        btnUpstreamTest.setOnClickListener { testUpstreamProxy(autoDetect = false) }
+        btnUpstreamArman.setOnClickListener {
+            val lanIp = ProxyConfig.getLocalHotspotIp() ?: "192.168.1.6"
+            etUpstreamHost.setText(lanIp)
+            etUpstreamPort.setText("10810")
+            switchUpstream.isChecked = true
+            saveAllSettings(silent = true)
+            testUpstreamProxy(autoDetect = true)
+        }
 
         val saveCredsOnBlur = View.OnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) saveAllSettings(silent = true)
         }
         etUsername.onFocusChangeListener = saveCredsOnBlur
         etPassword.onFocusChangeListener = saveCredsOnBlur
+        etUpstreamHost.onFocusChangeListener = saveCredsOnBlur
+        etUpstreamPort.onFocusChangeListener = saveCredsOnBlur
+        etUpstreamUser.onFocusChangeListener = saveCredsOnBlur
+        etUpstreamPass.onFocusChangeListener = saveCredsOnBlur
 
         if (isTvOrLandscape()) {
             btnConnectPill.post { btnConnectPill.requestFocus() }
@@ -877,7 +924,23 @@ class MainActivity : AppCompatActivity() {
             dataSaver = switchDataSaver.isChecked,
             threatGuard = switchThreatGuard.isChecked
         )
+        val upstreamConfig = UpstreamProxy.Config(
+            enabled = switchUpstream.isChecked,
+            type = upstreamType,
+            host = etUpstreamHost.text.toString().trim(),
+            port = etUpstreamPort.text.toString().trim().toIntOrNull() ?: 0,
+            username = etUpstreamUser.text.toString().trim(),
+            password = etUpstreamPass.text.toString()
+        )
+        ProxyConfig.saveUpstreamProxy(this, upstreamConfig)
+        refreshUpstreamGuide()
         if (!silent) {
+            val upstreamError = UpstreamProxy.validationError(upstreamConfig)
+            if (upstreamError != null) {
+                tvUpstreamStatus.visibility = View.VISIBLE
+                tvUpstreamStatus.setTextColor(Color.parseColor("#FF5252"))
+                tvUpstreamStatus.text = getString(R.string.upstream_invalid, upstreamError)
+            }
             etPort.setText(newPort.toString())
             etSpeedLimit.setText(newSpeedLimit.toString())
             etAnomalyThreshold.setText(newAnomalyKb.toString())
@@ -907,10 +970,91 @@ class MainActivity : AppCompatActivity() {
             etAnomalyThreshold.setText(ProxyConfig.getAnomalyThresholdKb(this).toString())
             etGeminiKey.setText(ProxyConfig.getGeminiApiKey(this))
             etNlRule.setText(ProxyConfig.getLastNlRule(this))
+            val upstream = ProxyConfig.getUpstreamProxy(this)
+            switchUpstream.isChecked = upstream.enabled
+            upstreamType = upstream.type
+            etUpstreamHost.setText(upstream.host.ifEmpty { ProxyConfig.getLocalHotspotIp() ?: "192.168.1.6" })
+            etUpstreamPort.setText(upstream.port.toString())
+            etUpstreamUser.setText(upstream.username)
+            etUpstreamPass.setText(upstream.password)
         } finally {
             isSyncingUiFromConfig = false
         }
+        refreshUpstreamTypeUi()
+        refreshUpstreamGuide()
         refreshRuleChips()
+    }
+
+    private fun refreshUpstreamGuide() {
+        val lanIp = ProxyConfig.getLocalHotspotIp() ?: "192.168.1.6"
+        tvUpstreamGuide.text = getString(R.string.upstream_guide, lanIp)
+    }
+
+    private fun refreshUpstreamTypeUi() {
+        val density = resources.displayMetrics.density
+        for ((btn, type) in listOf(
+            btnUpstreamSocks to UpstreamProxy.Type.SOCKS5,
+            btnUpstreamHttp to UpstreamProxy.Type.HTTP
+        )) {
+            val selected = upstreamType == type
+            btn.background = UiDrawables.makeFocusRingDrawable(
+                density,
+                fillNormal = if (selected) accentColor else Color.parseColor("#181818"),
+                strokeNormal = if (selected) accentColor else Color.parseColor("#2E2E2E"),
+                fillFocused = if (selected) accentColor else UiDrawables.darkTintOf(accentColor, 0.18f),
+                strokeFocused = accentColor,
+                radiusDp = 12f
+            )
+            btn.setTextColor(if (selected) Color.BLACK else Color.WHITE)
+        }
+    }
+
+    private fun testUpstreamProxy(autoDetect: Boolean) {
+        saveAllSettings(silent = true)
+        val base = ProxyConfig.getUpstreamProxy(this).copy(enabled = true)
+        val candidates = if (autoDetect) {
+            listOf(
+                base.copy(type = UpstreamProxy.Type.SOCKS5),
+                base.copy(type = UpstreamProxy.Type.HTTP)
+            )
+        } else listOf(base)
+        btnUpstreamTest.isEnabled = false
+        btnUpstreamArman.isEnabled = false
+        tvUpstreamStatus.visibility = View.VISIBLE
+        tvUpstreamStatus.setTextColor(Color.parseColor("#CCCCCC"))
+        tvUpstreamStatus.text = getString(R.string.upstream_testing)
+        bgExecutor.execute {
+            var lastError: Exception? = null
+            var okConfig: UpstreamProxy.Config? = null
+            for (candidate in candidates) {
+                try {
+                    UpstreamProxy.connect(candidate, "example.com", 80, 8000).use { }
+                    okConfig = candidate
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            safeUi {
+                btnUpstreamTest.isEnabled = true
+                btnUpstreamArman.isEnabled = true
+                if (okConfig != null) {
+                    upstreamType = okConfig.type
+                    switchUpstream.isChecked = true
+                    ProxyConfig.saveUpstreamProxy(this, okConfig)
+                    refreshUpstreamTypeUi()
+                    tvUpstreamStatus.setTextColor(accentColor)
+                    tvUpstreamStatus.text = getString(R.string.upstream_test_ok, okConfig.label())
+                } else {
+                    tvUpstreamStatus.setTextColor(Color.parseColor("#FF5252"))
+                    tvUpstreamStatus.text = getString(
+                        R.string.upstream_test_fail,
+                        lastError?.message ?: "unknown error"
+                    )
+                }
+                renderConnectedDevices(force = true)
+            }
+        }
     }
 
     private fun confirmRemoveRule(domain: String, isDirect: Boolean) {
@@ -1110,6 +1254,7 @@ class MainActivity : AppCompatActivity() {
             append(ProxyService.httpListenerAlive); append(ProxyService.socksListenerAlive)
             append(ProxyConfig.isKillSwitchEnabled(this@MainActivity))
             append(ProxyConfig.getTetherIp()); append(ProxyConfig.vpnMode(this@MainActivity))
+            append(ProxyConfig.getUpstreamProxy(this@MainActivity).let { "${it.enabled}:${it.label()}" })
             append('|')
             for (d in devices) {
                 append(d.ip).append(':').append(ProxyConfig.formatBytes(d.totalBytes.get())).append(';')
@@ -1135,10 +1280,23 @@ class MainActivity : AppCompatActivity() {
                 if (ProxyConfig.needsTetherWorkaround(mode, ProxyService.listenerBindError)) {
                     append("\n" + getString(R.string.windbro_guide))
                 } else if (mode == ProxyConfig.VpnMode.EXCLUDED_FROM_VPN) {
-                    append("\n" + getString(R.string.excluded_ok))
+                    val upstream = ProxyConfig.getUpstreamProxy(this@MainActivity)
+                    if (upstream.enabled) {
+                        append("\n" + getString(R.string.upstream_status_line, upstream.label()))
+                    } else {
+                        append("\n" + getString(
+                            R.string.excluded_upstream_guide,
+                            ProxyConfig.getLocalHotspotIp() ?: "192.168.1.6"
+                        ))
+                    }
+                }
+                val upstreamNow = ProxyConfig.getUpstreamProxy(this@MainActivity)
+                if (upstreamNow.enabled && mode != ProxyConfig.VpnMode.EXCLUDED_FROM_VPN) {
+                    append("\n" + getString(R.string.upstream_status_line, upstreamNow.label()))
                 }
                 if (ProxyConfig.isKillSwitchEnabled(this@MainActivity) &&
-                    !ProxyConfig.isVpnActive(this@MainActivity)) {
+                    !ProxyConfig.isVpnActive(this@MainActivity) &&
+                    !ProxyConfig.getUpstreamProxy(this@MainActivity).enabled) {
                     append("\n⚠️ Kill Switch is ON and no VPN is connected: external requests are blocked (503). Turn Kill Switch off or connect a VPN.")
                 }
             }
@@ -1318,7 +1476,10 @@ class MainActivity : AppCompatActivity() {
                 val vpnLabel = when (ProxyConfig.vpnMode(this)) {
                     ProxyConfig.VpnMode.NO_VPN -> getString(R.string.vpn_mode_off)
                     ProxyConfig.VpnMode.INSIDE_TUN -> getString(R.string.vpn_mode_tun)
-                    ProxyConfig.VpnMode.EXCLUDED_FROM_VPN -> getString(R.string.vpn_mode_excluded)
+                    ProxyConfig.VpnMode.EXCLUDED_FROM_VPN ->
+                        if (ProxyConfig.getUpstreamProxy(this).enabled) {
+                            getString(R.string.vpn_mode_excluded_upstream)
+                        } else getString(R.string.vpn_mode_excluded)
                 }
                 tvLocationSub.text = "HTTP: ${localIp ?: "---"}:$httpPort • SOCKS5: $socksPort • VPN: $vpnLabel"
             }

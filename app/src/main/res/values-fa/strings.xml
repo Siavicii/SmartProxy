@@ -104,4 +104,20 @@
     <string name="tether_line">هات‌اسپات/USB: ‏%1$s:%2$d (HTTP) — ویندوز را به هات‌اسپات گوشی یا USB tethering وصل کن و همین آدرس را بگذار</string>
     <string name="windbro_guide">⚠️ این VPN (مثل WindBro) دور زدن LAN را مسدود می‌کند (EPERM) و split tunnel ندارد. روی گوشی واقعی تست شد: ویندوز نه روی همان وای‌فای به پروکسی می‌رسد و هات‌اسپات/USB هم می‌تواند همین‌طور fail شود؛ پاسخ (SYN-ACK) داخل TUN گرفتار می‌شود (پینگ سالم، TCP ناموفق). این محدودیت اندروید/VPN است، نه اشتباه تنظیمات. راه‌های مطمئن: ۱) VPN دارای Allow LAN / allowBypass (مثل Windscribe). ۲) اجرای VPN روی خود ویندوز. ۳) درخواست از توسعه‌دهنده WindBro برای افزودن allowBypass یا split tunnel.</string>
     <string name="excluded_ok">SmartProxy از VPN مستثناست: شنونده LAN کار می‌کند و خروجی صریحاً به شبکه VPN بسته می‌شود (بدون نشت مستقیم).</string>
+    <string name="upstream_title">پروکسی بالادستی (زنجیر از پروکسی LAN وی‌پی‌ان)</string>
+    <string name="switch_upstream">عبور خروجی از پروکسی بالادستی</string>
+    <string name="upstream_guide">وقتی SmartProxy از VPN مستثناست و اندروید اجازه ورود به تونل را نمی‌دهد (EPERM؛ آپلود هست، دانلود صفر) از این استفاده کن. پروکسی LAN خود برنامه VPN را وارد کن؛ مثال Arman VPN: ‏SOCKS5 ‏%1$s:10810. وقتی روشن است، ترافیک هرگز مستقیم و خارج از زنجیر نمی‌رود.</string>
+    <string name="label_upstream_host">میزبان بالادستی (برای آرمان: IP گوشی در وای‌فای)</string>
+    <string name="label_upstream_port">پورت بالادستی</string>
+    <string name="hint_upstream_user">نام کاربری بالادستی (اختیاری)</string>
+    <string name="hint_upstream_pass">رمز بالادستی (اختیاری)</string>
+    <string name="btn_upstream_arman">مثال آرمان + تشخیص خودکار</string>
+    <string name="btn_upstream_test">تست پروکسی بالادستی</string>
+    <string name="upstream_testing">در حال تست پروکسی بالادستی…</string>
+    <string name="upstream_test_ok">بالادستی سالم است: %1$s به example.com:80 رسید. هیچ مسیر مستقیمی استفاده نمی‌شود.</string>
+    <string name="upstream_test_fail">بالادستی ناموفق بود: %1$s</string>
+    <string name="upstream_invalid">پروکسی بالادستی روشن ولی نامعتبر است: %1$s</string>
+    <string name="upstream_status_line">پروکسی بالادستی: %1$s (زنجیری، بدون مسیر مستقیم)</string>
+    <string name="excluded_upstream_guide">SmartProxy از VPN مستثناست و زنجیر بالادستی خاموش است. اگر دانلود صفر ماند (EPERM)، پروکسی بالادستی را در تنظیمات روشن کن: مثال آرمان SOCKS5 ‏%1$s:10810.</string>
+    <string name="vpn_mode_excluded_upstream">روشن (مستثنا از VPN؛ زنجیر از پروکسی بالادستی)</string>
 </resources>

@@ -104,4 +104,20 @@
     <string name="tether_line">Hotspot/USB: %1$s:%2$d (HTTP) — connect Windows to the phone hotspot or USB tethering and use this address</string>
     <string name="windbro_guide">⚠️ This VPN (e.g. WindBro) blocks LAN bypass (EPERM) and has no split tunnel. Verified on a real phone: Windows cannot reach the proxy on the same Wi-Fi, and hotspot/USB tethering can fail the same way — the reply (SYN-ACK) is captured by the TUN (ping works, TCP fails). This is an Android/VPN limit, not a settings mistake. Reliable paths: 1) A VPN with Allow LAN / allowBypass (e.g. Windscribe). 2) Run the VPN on Windows itself. 3) Ask the WindBro developer to add allowBypass or split tunnel.</string>
     <string name="excluded_ok">SmartProxy is excluded from the VPN: LAN listener works, outbound is bound explicitly to the VPN network (no direct leak).</string>
+    <string name="upstream_title">Upstream proxy (VPN LAN proxy chaining)</string>
+    <string name="switch_upstream">Chain outbound through upstream proxy</string>
+    <string name="upstream_guide">Use when SmartProxy is excluded from the VPN and Android refuses entering its tunnel (EPERM, upload flows but download is zero). Enter the VPN app\'s own LAN proxy; Arman VPN example: SOCKS5 %1$s:10810. When ON, traffic never falls back to a direct socket.</string>
+    <string name="label_upstream_host">Upstream host (phone LAN IP for Arman)</string>
+    <string name="label_upstream_port">Upstream port</string>
+    <string name="hint_upstream_user">Upstream username (optional)</string>
+    <string name="hint_upstream_pass">Upstream password (optional)</string>
+    <string name="btn_upstream_arman">Use Arman example &amp; auto-detect</string>
+    <string name="btn_upstream_test">Test upstream proxy</string>
+    <string name="upstream_testing">Testing upstream proxy…</string>
+    <string name="upstream_test_ok">Upstream OK: %1$s reached example.com:80. No direct fallback is used.</string>
+    <string name="upstream_test_fail">Upstream failed: %1$s</string>
+    <string name="upstream_invalid">Upstream proxy is ON but invalid: %1$s</string>
+    <string name="upstream_status_line">Upstream proxy: %1$s (chained, no direct fallback)</string>
+    <string name="excluded_upstream_guide">SmartProxy is excluded from the VPN and upstream chaining is OFF. If download stays zero (EPERM), enable Upstream proxy in Settings: Arman example SOCKS5 %1$s:10810.</string>
+    <string name="vpn_mode_excluded_upstream">ON (excluded from VPN; chained via upstream proxy)</string>
 </resources>

@@ -676,9 +676,52 @@ class ProxyService : Service() {
                 } catch (e: Exception) {
                     lastUpstreamError = "Outbound bind to the VPN network failed (${e.message}). " +
                         "SmartProxy is excluded from that VPN and Android refused entering its " +
-                        "tunnel explicitly; direct fallback is blocked to avoid leaking traffic."
+                        "tunnel explicitly; direct fallback is blocked to avoid leaking traffic. " +
+                        "Fix: enable Upstream proxy in Settings and chain through the VPN's own " +
+                        "LAN proxy (Arman VPN example: SOCKS5 ${ProxyConfig.getLocalHotspotIp() ?: "phone-LAN-IP"}:10810)."
                     throw java.io.IOException(lastUpstreamError, e)
                 }
+            }
+        }
+    }
+
+    /**
+     * Chain through the configured upstream proxy (the VPN app's own LAN
+     * proxy, e.g. Arman 192.168.1.6:10810). This is the working path when
+     * SmartProxy is excluded from the VPN and Android EPERMs binding into
+     * its tunnel. Fail-closed: any error propagates, never a direct socket.
+     */
+    private fun connectViaUpstreamProxy(
+        config: UpstreamProxy.Config,
+        connectHost: String,
+        port: Int,
+        timeoutMs: Int
+    ): Socket {
+        if (ProxyConfig.isSelfProxyTarget(config.host, config.port, activePort, activeSocksPort)) {
+            throw java.io.IOException(
+                "Upstream proxy ${config.label()} points at SmartProxy itself; " +
+                    "enter the VPN app's LAN proxy instead (Arman example: " +
+                    "SOCKS5 ${ProxyConfig.getLocalHotspotIp() ?: "phone-LAN-IP"}:10810). No direct fallback was used."
+            )
+        }
+        return try {
+            UpstreamProxy.connect(config, connectHost, port, timeoutMs) {
+                Socket(java.net.Proxy.NO_PROXY)
+            }
+        } catch (plainErr: Exception) {
+            // Inside a TUN, a plain socket to the LAN proxy can be captured
+            // by the tunnel. Retry bound to the LAN network: connecting to
+            // the VPN's own proxy over LAN is the intent, not a target leak.
+            val lanNet = ProxyConfig.getLanNetwork(this)
+            val hostIsLan = config.host.startsWith("127.") ||
+                ProxyConfig.isRfc1918PrivateIpv4(config.host.trim().removeSurrounding("[", "]"))
+            if (lanNet == null || !hostIsLan) throw plainErr
+            try {
+                UpstreamProxy.connect(config, connectHost, port, timeoutMs) {
+                    lanNet.socketFactory.createSocket()
+                }
+            } catch (_: Exception) {
+                throw plainErr
             }
         }
     }
@@ -696,9 +739,14 @@ class ProxyService : Service() {
         val cleanConnect = connectHost.trim().removeSurrounding("[", "]")
         val cleanRoute = routingHost.trim().removeSurrounding("[", "]").lowercase(Locale.US)
         val failoverEnabled = ProxyConfig.isSmartFailoverEnabled(this)
+        val upstreamConfig = ProxyConfig.getUpstreamProxy(this)
 
         if (forceVpnOnly) {
-            val vpnSock = connectViaDefaultTunnel(cleanConnect, port, 14000)
+            val vpnSock = if (upstreamConfig.enabled) {
+                connectViaUpstreamProxy(upstreamConfig, cleanConnect, port, 14000)
+            } else {
+                connectViaDefaultTunnel(cleanConnect, port, 14000)
+            }
             return UpstreamResult(vpnSock, usedDirect = false, wasHealed = true)
         }
 
@@ -706,6 +754,16 @@ class ProxyService : Service() {
         // the general direct-bypass toggle is off; otherwise office systems
         // behind Iranian networks break through the VPN tunnel.
         val alwaysDirect = cleanRoute.endsWith(".ir") || DomainRules.isOfficeAutomationHost(cleanRoute)
+
+        // Upstream chaining ON: every non-direct target goes through the
+        // upstream proxy, fail-closed. No direct socket, no tunnel-bind
+        // attempt, no leak if the upstream is down or misconfigured.
+        if (upstreamConfig.enabled && !alwaysDirect) {
+            val chained = connectViaUpstreamProxy(upstreamConfig, cleanConnect, port, 14000)
+            lastUpstreamError = ""
+            return UpstreamResult(chained, usedDirect = false, wasHealed = false)
+        }
+
         val wantBypass = (alwaysDirect || ProxyConfig.isDirectSocketBypassEnabled(this)) &&
             SmartAiEngine.shouldBypassVpn(this, cleanRoute)
 
@@ -895,7 +953,7 @@ class ProxyService : Service() {
 
             // 3. Smart Kill Switch
             val isDirectTarget = SmartAiEngine.shouldBypassVpn(this, effectiveHost)
-            if (!isDirectTarget && ProxyConfig.isKillSwitchEnabled(this) && !ProxyConfig.isVpnActive(this)) {
+            if (!isDirectTarget && ProxyConfig.isKillSwitchEnabled(this) && !ProxyConfig.isVpnActive(this) && !ProxyConfig.getUpstreamProxy(this).enabled) {
                 SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.KILL_SWITCH_503, effectiveHost, "VPN disconnected")
                 recordUpstreamError("Kill Switch blocked $effectiveHost (no VPN connected)")
                 RequestLogTracker.record(effectiveHost, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
@@ -1145,7 +1203,7 @@ class ProxyService : Service() {
 
             // 3. Smart Kill Switch
             val isDirectTarget = SmartAiEngine.shouldBypassVpn(this, effectiveHost)
-            if (!isDirectTarget && ProxyConfig.isKillSwitchEnabled(this) && !ProxyConfig.isVpnActive(this)) {
+            if (!isDirectTarget && ProxyConfig.isKillSwitchEnabled(this) && !ProxyConfig.isVpnActive(this) && !ProxyConfig.getUpstreamProxy(this).enabled) {
                 SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.KILL_SWITCH_503, effectiveHost, "VPN disconnected")
                 recordUpstreamError("Kill Switch blocked $effectiveHost (no VPN connected)")
                 RequestLogTracker.record(effectiveHost, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
@@ -1391,8 +1449,9 @@ class ProxyService : Service() {
         if (downloadBytes.get() == downloadBefore && uploadBytes.get() > uploadBefore && host.isNotEmpty()) {
             recordUpstreamError(
                 "Upstream returned no data for $host (upload flowed, download zero). " +
-                    "If SmartProxy is excluded from the VPN, the VPN may refuse bound sockets; " +
-                    "try including SmartProxy in the VPN or use a VPN with Allow LAN."
+                    "If SmartProxy is excluded from the VPN, enable Upstream proxy in Settings " +
+                    "and chain through the VPN's own LAN proxy (Arman example: SOCKS5 " +
+                    "${ProxyConfig.getLocalHotspotIp() ?: "phone-LAN-IP"}:10810), or use a VPN with Allow LAN."
             )
         }
         try { client.shutdownOutput() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
