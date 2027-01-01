@@ -34,7 +34,14 @@ import java.nio.ByteBuffer
  */
 class LanBoundServerSocket private constructor(
     private val impl: FdSocketImpl
-) : ServerSocket(impl) {
+) : ServerSocket() {
+
+    // ServerSocket(SocketImpl) is package-private, so the fd impl is held
+    // here and accept/close/localPort are delegated to it.
+    override fun getLocalPort(): Int = impl.localPortValue()
+    override fun isBound(): Boolean = true
+    override fun isClosed(): Boolean = impl.isClosedValue()
+    override fun close() = impl.closeFd()
 
     override fun accept(): Socket {
         val peer = InetSocketAddress(0)
@@ -112,6 +119,10 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
     fun setLocalPort(local: Int) {
         localport = local
     }
+
+    fun localPortValue(): Int = localport
+    fun isClosedValue(): Boolean = closed
+    fun closeFd() = close()
 
     override fun create(stream: Boolean) {
         // fd is supplied by the factory / accept; nothing to create.
