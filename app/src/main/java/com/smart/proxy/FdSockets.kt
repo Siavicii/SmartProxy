@@ -41,7 +41,7 @@ class LanBoundServerSocket private constructor(
     override fun getLocalPort(): Int = impl.localPortValue()
     override fun isBound(): Boolean = true
     override fun isClosed(): Boolean = impl.isClosedValue()
-    override fun close() = impl.closeFd()
+    public override fun close() = impl.closeFd()
 
     override fun accept(): Socket {
         val peer = InetSocketAddress(0)
@@ -108,14 +108,14 @@ class FdSocket(private val fdImpl: FdSocketImpl) : Socket(fdImpl) {
     override fun isConnected(): Boolean = !fdImpl.isClosedValue()
     override fun isBound(): Boolean = true
     override fun isClosed(): Boolean = fdImpl.isClosedValue()
-    override fun getInputStream(): InputStream = fdImpl.getInputStream()
-    override fun getOutputStream(): OutputStream = fdImpl.getOutputStream()
+    public override fun getInputStream(): InputStream = fdImpl.getInputStream()
+    public override fun getOutputStream(): OutputStream = fdImpl.getOutputStream()
     override fun getInetAddress(): InetAddress? = fdImpl.peerAddress()
     override fun getPort(): Int = fdImpl.peerPortValue()
     override fun getLocalPort(): Int = fdImpl.localPortValue()
-    override fun shutdownInput() = fdImpl.shutdownInput()
-    override fun shutdownOutput() = fdImpl.shutdownOutput()
-    override fun close() = fdImpl.close()
+    public override fun shutdownInput() = fdImpl.shutdownInput()
+    public override fun shutdownOutput() = fdImpl.shutdownOutput()
+    public override fun close() = fdImpl.close()
     override fun setSoTimeout(timeout: Int) = fdImpl.setOption(SocketOptions.SO_TIMEOUT, timeout)
     override fun getSoTimeout(): Int = fdImpl.getOption(SocketOptions.SO_TIMEOUT) as Int
     override fun setTcpNoDelay(on: Boolean) = fdImpl.setOption(SocketOptions.TCP_NODELAY, on)
@@ -197,7 +197,7 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
         throw SocketException("accept via LanBoundServerSocket only")
     }
 
-    override fun getInputStream(): InputStream {
+    public override fun getInputStream(): InputStream {
         input?.let { return it }
         val stream = object : InputStream() {
             override fun read(): Int {
@@ -230,14 +230,14 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
                 return if (n == 0) -1 else n
             }
 
-            override fun available(): Int = this@FdSocketImpl.available()
-            override fun close() = this@FdSocketImpl.close()
+            public override fun available(): Int = this@FdSocketImpl.available()
+            public override fun close() = this@FdSocketImpl.close()
         }
         input = stream
         return stream
     }
 
-    override fun getOutputStream(): OutputStream {
+    public override fun getOutputStream(): OutputStream {
         output?.let { return it }
         val stream = object : OutputStream() {
             override fun write(b: Int) {
@@ -258,13 +258,13 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
                 }
             }
 
-            override fun close() = this@FdSocketImpl.close()
+            public override fun close() = this@FdSocketImpl.close()
         }
         output = stream
         return stream
     }
 
-    override fun available(): Int {
+    public override fun available(): Int {
         val pfd = StructPollfd()
         pfd.fd = fd
         pfd.events = OsConstants.POLLIN.toShort()
@@ -275,17 +275,17 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
         }
     }
 
-    override fun close() {
+    public override fun close() {
         if (closed) return
         closed = true
         try { Os.close(fd) } catch (_: Exception) {}
     }
 
-    override fun shutdownInput() {
+    public override fun shutdownInput() {
         try { Os.shutdown(fd, OsConstants.SHUT_RD) } catch (_: Exception) {}
     }
 
-    override fun shutdownOutput() {
+    public override fun shutdownOutput() {
         try { Os.shutdown(fd, OsConstants.SHUT_WR) } catch (_: Exception) {}
     }
 
@@ -293,7 +293,7 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
         // Not used by the proxy handlers.
     }
 
-    override fun getOption(optID: Int): Any {
+    public override fun getOption(optID: Int): Any {
         return when (optID) {
             SocketOptions.SO_TIMEOUT -> soTimeoutMs
             SocketOptions.TCP_NODELAY -> false
@@ -305,7 +305,7 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
         }
     }
 
-    override fun setOption(optID: Int, value: Any?) {
+    public override fun setOption(optID: Int, value: Any?) {
         when (optID) {
             SocketOptions.SO_TIMEOUT -> soTimeoutMs = (value as? Int) ?: 0
             SocketOptions.TCP_NODELAY -> try {
