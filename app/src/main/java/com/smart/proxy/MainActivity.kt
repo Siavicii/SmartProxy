@@ -1120,10 +1120,14 @@ class MainActivity : AppCompatActivity() {
 
         tvDevicesHeader.text = getString(R.string.connected_devices_title, devices.size)
 
-        if (devices.isEmpty()) {
-            val ip = ProxyConfig.getLocalHotspotIp() ?: "?"
+        // Diagnostics are ALWAYS visible in this card (ALIVE/DEAD, Last
+        // inbound, last upstream/Kill Switch error), not only when the
+        // device list is empty: a fake/real device row must never hide them.
+        run {
+            val ip = ProxyConfig.getLocalHotspotIp() ?: "-"
             val port = ProxyConfig.getPort(this)
             val last = ProxyService.lastInboundAttempt.ifEmpty { "-" }
+            val lastError = ProxyService.lastUpstreamError.ifEmpty { "-" }
             val mode = ProxyConfig.vpnMode(this)
             val tetherIp = ProxyConfig.getTetherIp()
             val extra = buildString {
@@ -1132,9 +1136,6 @@ class MainActivity : AppCompatActivity() {
                     append("\n" + getString(R.string.windbro_guide))
                 } else if (mode == ProxyConfig.VpnMode.EXCLUDED_FROM_VPN) {
                     append("\n" + getString(R.string.excluded_ok))
-                }
-                if (ProxyService.lastUpstreamError.isNotEmpty()) {
-                    append("\n⚠️ " + ProxyService.lastUpstreamError)
                 }
                 if (ProxyConfig.isKillSwitchEnabled(this@MainActivity) &&
                     !ProxyConfig.isVpnActive(this@MainActivity)) {
@@ -1145,15 +1146,17 @@ class MainActivity : AppCompatActivity() {
                 "${ProxyService.httpListenerStatus} [${if (ProxyService.httpListenerAlive) "ALIVE" else "DEAD"}]\n" +
                 "${ProxyService.socksListenerStatus} [${if (ProxyService.socksListenerAlive) "ALIVE" else "DEAD"}]\n" +
                 "Last inbound: $last\n" +
+                "Last error: $lastError\n" +
                 "Windows test: ping $ip  |  Test-NetConnection $ip -Port $port" + extra
             tvNoDevices.setTextIsSelectable(true)
             tvNoDevices.visibility = View.VISIBLE
+        }
+        if (devices.isEmpty()) {
             layoutDevicesList.removeAllViews()
             return
         }
 
         val focusedIp = (currentFocus?.tag as? String)?.takeIf { it.startsWith("dev:") }
-        tvNoDevices.visibility = View.GONE
         layoutDevicesList.removeAllViews()
         val density = resources.displayMetrics.density
         val darkAccentBg = UiDrawables.darkTintOf(accentColor, 0.20f)

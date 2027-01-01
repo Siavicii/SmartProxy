@@ -50,8 +50,19 @@ class LanBoundServerSocket private constructor(
         } catch (e: ErrnoException) {
             throw SocketException("accept failed: ${e.message}").apply { initCause(e) }
         }
+        // Os.accept does not reliably fill the peer address on every phone
+        // (it came back empty on a real device, producing a fake
+        // "Device ?" row). Os.getpeername on the accepted fd is the
+        // authoritative peer; fall back to the accept-filled address.
+        val named = try {
+            Os.getpeername(clientFd) as? InetSocketAddress
+        } catch (_: Exception) {
+            null
+        }
+        val peerAddr = named?.address ?: peer.address
+        val peerPort = named?.port?.takeIf { it > 0 } ?: peer.port
         val clientImpl = FdSocketImpl(clientFd)
-        clientImpl.setPeer(peer.address, peer.port, localPort)
+        clientImpl.setPeer(peerAddr, peerPort, localPort)
         return FdSocket(clientImpl)
     }
 
@@ -85,6 +96,10 @@ class LanBoundServerSocket private constructor(
 }
 
 class FdSocket(private val fdImpl: FdSocketImpl) : Socket(fdImpl) {
+    /** Canonical peer IP from the fd impl (Os.getpeername at accept). */
+    fun peerHostAddress(): String = PeerIdentity.canonical(fdImpl.peerAddress()?.hostAddress)
+    fun peerPortValue(): Int = fdImpl.peerPortValue()
+
     init {
         // Mark as connected/bound so Socket state checks behave.
         try {
@@ -115,6 +130,9 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
         port = peerPort
         localport = local
     }
+
+    fun peerAddress(): InetAddress? = address
+    fun peerPortValue(): Int = port
 
     fun setLocalPort(local: Int) {
         localport = local

@@ -73,6 +73,10 @@ class ProxyService : Service() {
         @Volatile var httpListenerAlive: Boolean = false
         @Volatile var socksListenerAlive: Boolean = false
         @Volatile var lastUpstreamError: String = ""
+        fun recordUpstreamError(message: String) {
+            val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            lastUpstreamError = "$t $message"
+        }
         fun recordInbound(proto: String, ip: String, note: String) {
             val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
             lastInboundAttempt = "$t $proto $ip $note"
@@ -115,6 +119,8 @@ class ProxyService : Service() {
     @Volatile private var listenerRestartScheduled = false
     @Volatile private var listenerSignature: String = ""
     @Volatile private var selfTestUntilMs: Long = 0
+    private val selfTestSourcePorts: MutableSet<Int> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     private var lastDownBytes: Long = 0
     private var lastUpBytes: Long = 0
     private var tickCount = 0
@@ -186,9 +192,13 @@ class ProxyService : Service() {
      * mis-route LAN replies and the proxy looks dead from other devices,
      * even though upstream works. Upstream sockets still use the VPN.
      */
-    private fun bindClientToLan(clientSocket: Socket) {
+    /** The one canonical peer IP for this socket, used everywhere. */
+    private fun clientIpOf(socket: Socket): String =
+        (socket as? FdSocket)?.peerHostAddress()
+            ?: PeerIdentity.canonical(socket.inetAddress?.hostAddress)
+
+    private fun bindClientToLan(clientSocket: Socket, ip: String) {
         try {
-            val ip = clientSocket.inetAddress?.hostAddress ?: return
             val isLan = ip.startsWith("127.") || ProxyConfig.isRfc1918PrivateIpv4(ip)
             if (!isLan || !ProxyConfig.isVpnActive(this)) return
             // Hotspot/USB tether clients: replies must stay on the tether
@@ -274,12 +284,12 @@ class ProxyService : Service() {
         }
     }
 
-    private fun dispatchClientWorker(clientSocket: Socket, handler: (Socket) -> Unit) {
-        bindClientToLan(clientSocket)
+    private fun dispatchClientWorker(clientSocket: Socket, clientIp: String, handler: (Socket) -> Unit) {
+        bindClientToLan(clientSocket, clientIp)
         try {
             workerPool.execute { handler(clientSocket) }
         } catch (_: RejectedExecutionException) {
-            ConnectedDevicesTracker.onConnectionClosed(clientSocket.inetAddress?.hostAddress ?: "?")
+            ConnectedDevicesTracker.onConnectionClosed(clientIp)
             try { clientSocket.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
     }
@@ -380,7 +390,22 @@ class ProxyService : Service() {
             val host = ProxyConfig.getLocalHotspotIp() ?: "127.0.0.1"
             selfTestUntilMs = SystemClock.elapsedRealtime() + 3000
             val ok = try {
-                Socket().use { it.connect(InetSocketAddress(host, port), 2000) }
+                Socket().use { probe ->
+                    // Record our exact source port before connecting so the
+                    // accept loop drops precisely this probe connection,
+                    // even if the peer IP comes back empty on this phone.
+                    probe.bind(InetSocketAddress(host, 0))
+                    selfTestSourcePorts.add(probe.localPort)
+                    try {
+                        probe.connect(InetSocketAddress(host, port), 2000)
+                    } finally {
+                        // Keep the port registered briefly: accept may lag.
+                        controlExecutor.execute {
+                            try { Thread.sleep(1500) } catch (_: Exception) {}
+                            selfTestSourcePorts.remove(probe.localPort)
+                        }
+                    }
+                }
                 true
             } catch (e: Exception) {
                 Log.w("SmartProxy", "$proto listener self-test failed", e)
@@ -393,9 +418,16 @@ class ProxyService : Service() {
         }
     }
 
-    private fun isSelfTestConnection(ip: String): Boolean {
-        if (SystemClock.elapsedRealtime() > selfTestUntilMs) return false
-        return ip == "127.0.0.1" || ip == ProxyConfig.getLocalHotspotIp()
+    private fun isSelfTestConnection(socket: Socket, ip: String): Boolean {
+        val peerPort = (socket as? FdSocket)?.peerPortValue() ?: socket.port
+        return PeerIdentity.isSelfTestPeer(
+            peerIp = ip,
+            peerPort = peerPort,
+            expectedSourcePorts = selfTestSourcePorts,
+            nowMs = SystemClock.elapsedRealtime(),
+            probeUntilMs = selfTestUntilMs,
+            localIps = listOf(ProxyConfig.getLocalHotspotIp(), ProxyConfig.getTetherIp())
+        )
     }
 
     private fun startHttpServer(port: Int, gen: Int) {
@@ -406,14 +438,14 @@ class ProxyService : Service() {
             selfTestListener("HTTP", port, gen)
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
-                val clientIp = clientSocket.inetAddress?.hostAddress ?: "?"
-                if (isSelfTestConnection(clientIp)) {
+                val clientIp = clientIpOf(clientSocket)
+                if (isSelfTestConnection(clientSocket, clientIp)) {
                     try { clientSocket.close() } catch (_: Exception) {}
                     continue
                 }
                 recordInbound("HTTP", clientIp, "connected")
                 ConnectedDevicesTracker.onConnectionOpened(clientIp)
-                dispatchClientWorker(clientSocket) { handleHttpClient(it) }
+                dispatchClientWorker(clientSocket, clientIp) { handleHttpClient(it, clientIp) }
             }
         } catch (e: Exception) {
             httpListenerAlive = false
@@ -438,14 +470,14 @@ class ProxyService : Service() {
             selfTestListener("SOCKS5", port, gen)
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
-                val clientIp = clientSocket.inetAddress?.hostAddress ?: "?"
-                if (isSelfTestConnection(clientIp)) {
+                val clientIp = clientIpOf(clientSocket)
+                if (isSelfTestConnection(clientSocket, clientIp)) {
                     try { clientSocket.close() } catch (_: Exception) {}
                     continue
                 }
                 recordInbound("SOCKS5", clientIp, "connected")
                 ConnectedDevicesTracker.onConnectionOpened(clientIp)
-                dispatchClientWorker(clientSocket) { handleSocks5Client(it) }
+                dispatchClientWorker(clientSocket, clientIp) { handleSocks5Client(it, clientIp) }
             }
         } catch (e: Exception) {
             socksListenerAlive = false
@@ -636,8 +668,7 @@ class ProxyService : Service() {
     }
 
     // ==================== SOCKS5 SERVER (RFC 1928 & RFC 1929 + TLS SNI) ====================
-    private fun handleSocks5Client(client: Socket) {
-        val clientIp = client.inetAddress?.hostAddress ?: "unknown"
+    private fun handleSocks5Client(client: Socket, clientIp: String) {
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
             ConnectedDevicesTracker.onConnectionClosed(clientIp); recordInbound("SOCKS5", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
             try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
@@ -782,6 +813,7 @@ class ProxyService : Service() {
             val isDirectTarget = SmartAiEngine.shouldBypassVpn(this, effectiveHost)
             if (!isDirectTarget && ProxyConfig.isKillSwitchEnabled(this) && !ProxyConfig.isVpnActive(this)) {
                 SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.KILL_SWITCH_503, effectiveHost, "VPN disconnected")
+                recordUpstreamError("Kill Switch blocked $effectiveHost (no VPN connected)")
                 RequestLogTracker.record(effectiveHost, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
                 if (!sniReplyAlreadySent) {
                     output.write(byteArrayOf(0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
@@ -816,11 +848,13 @@ class ProxyService : Service() {
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
             if (effectiveHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(this, effectiveHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.DNS_ERROR, e.message ?: "DNS error")
+                recordUpstreamError("DNS failed for $effectiveHost: ${e.message ?: "unknown host"}")
             }
         } catch (e: SocketTimeoutException) {
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
             if (effectiveHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(this, effectiveHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.TIMEOUT, e.message ?: "Timeout")
+                recordUpstreamError("Upstream timeout for $effectiveHost")
             }
         } catch (e: Exception) {
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
@@ -829,6 +863,7 @@ class ProxyService : Service() {
                     this, effectiveHost, false, System.currentTimeMillis() - startTime,
                     SmartAiEngine.ErrorType.CONNECT_FAIL, e.message ?: "SOCKS5 fail"
                 )
+                recordUpstreamError("Upstream failed for $effectiveHost: ${e.message ?: e.javaClass.simpleName}")
             }
         } finally {
             activeConnections.decrementAndGet()
@@ -838,8 +873,7 @@ class ProxyService : Service() {
     }
 
     // ==================== HTTP / HTTPS / PAC / SETUP / iOS PROFILE SERVER ====================
-    private fun handleHttpClient(client: Socket) {
-        val clientIp = client.inetAddress?.hostAddress ?: "unknown"
+    private fun handleHttpClient(client: Socket, clientIp: String) {
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
             ConnectedDevicesTracker.onConnectionClosed(clientIp); recordInbound("HTTP", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
             try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
@@ -1028,6 +1062,7 @@ class ProxyService : Service() {
             val isDirectTarget = SmartAiEngine.shouldBypassVpn(this, effectiveHost)
             if (!isDirectTarget && ProxyConfig.isKillSwitchEnabled(this) && !ProxyConfig.isVpnActive(this)) {
                 SmartAiEngine.recordEvent(SmartAiEngine.ErrorType.KILL_SWITCH_503, effectiveHost, "VPN disconnected")
+                recordUpstreamError("Kill Switch blocked $effectiveHost (no VPN connected)")
                 RequestLogTracker.record(effectiveHost, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
                 if (!connect200AlreadySent) {
                     val body = "SmartProxy Kill Switch: VPN is disconnected."
@@ -1150,11 +1185,13 @@ class ProxyService : Service() {
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
             if (effectiveHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(this, effectiveHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.DNS_ERROR, e.message ?: "DNS error")
+                recordUpstreamError("DNS failed for $effectiveHost: ${e.message ?: "unknown host"}")
             }
         } catch (e: SocketTimeoutException) {
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)
             if (effectiveHost.isNotEmpty()) {
                 SmartAiEngine.recordDomainResult(this, effectiveHost, false, System.currentTimeMillis() - startTime, SmartAiEngine.ErrorType.TIMEOUT, e.message ?: "Timeout")
+                recordUpstreamError("Upstream timeout for $effectiveHost")
             }
         } catch (e: Exception) {
             SmartAiEngine.onClientConnectionFailure(this, clientIp, effectiveHost)

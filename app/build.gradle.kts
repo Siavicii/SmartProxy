@@ -11,8 +11,8 @@ android {
         applicationId = "com.smart.proxy"
         minSdk = 21
         targetSdk = 35
-        versionCode = 36
-        versionName = "2.5.7"
+        versionCode = 37
+        versionName = "2.5.8"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")

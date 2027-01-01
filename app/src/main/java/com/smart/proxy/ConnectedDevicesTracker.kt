@@ -47,7 +47,7 @@ object ConnectedDevicesTracker {
         ThreadPoolExecutor.DiscardPolicy()
     )
 
-    fun isBlocked(ip: String): Boolean = blockedIps.contains(ip)
+    fun isBlocked(ip: String): Boolean = blockedIps.contains(PeerIdentity.canonical(ip))
 
     fun setBlockState(ip: String, blocked: Boolean) {
         if (blocked) {
@@ -92,7 +92,9 @@ object ConnectedDevicesTracker {
         revision.incrementAndGet()
     }
 
-    fun onConnectionOpened(ip: String): DeviceInfo {
+    fun onConnectionOpened(rawIp: String): DeviceInfo {
+        // One canonical key everywhere: accept, handler, bytes, close.
+        val ip = PeerIdentity.canonical(rawIp)
         var created = false
         val info = devices.getOrPut(ip) {
             created = true
@@ -102,7 +104,7 @@ object ConnectedDevicesTracker {
         info.lastSeenMs = System.currentTimeMillis()
         revision.incrementAndGet()
 
-        if (created) {
+        if (created && !PeerIdentity.isUnknown(ip)) {
             dnsExecutor.execute {
                 try {
                     val addr = InetAddress.getByName(ip)
@@ -117,8 +119,8 @@ object ConnectedDevicesTracker {
         return info
     }
 
-    fun onConnectionClosed(ip: String) {
-        devices[ip]?.let {
+    fun onConnectionClosed(rawIp: String) {
+        devices[PeerIdentity.canonical(rawIp)]?.let {
             val v = it.activeConns.decrementAndGet()
             if (v < 0) it.activeConns.set(0)
             it.lastSeenMs = System.currentTimeMillis()
@@ -146,8 +148,8 @@ object ConnectedDevicesTracker {
         return info.suspiciousEvents.incrementAndGet()
     }
 
-    fun addBytes(ip: String, bytes: Long) {
-        devices[ip]?.let {
+    fun addBytes(rawIp: String, bytes: Long) {
+        devices[PeerIdentity.canonical(rawIp)]?.let {
             it.totalBytes.addAndGet(bytes)
             it.lastSeenMs = System.currentTimeMillis()
         }
