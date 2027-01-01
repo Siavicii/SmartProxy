@@ -1272,7 +1272,12 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     if (vpnActive) "VPN Active • Tap to refresh" else "Online • Tap to refresh"
                 }
-                tvLocationSub.text = "HTTP: ${localIp ?: "---"}:$httpPort • SOCKS5: $socksPort • VPN: ${if (vpnActive) "ON" else "OFF (direct)"}"
+                val vpnLabel = when {
+                    !vpnActive -> "OFF (direct)"
+                    ProxyConfig.isVpnDefaultNetwork(this) -> "ON (TUN)"
+                    else -> "ON (excluded? remove SmartProxy from VPN exclusions)"
+                }
+                tvLocationSub.text = "HTTP: ${localIp ?: "---"}:$httpPort • SOCKS5: $socksPort • VPN: $vpnLabel"
             }
         } else {
             lastRenderedCountryCode = ""

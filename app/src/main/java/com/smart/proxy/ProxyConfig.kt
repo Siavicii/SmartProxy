@@ -331,6 +331,43 @@ object ProxyConfig {
         return if (idx >= 0) networks[idx] else null
     }
 
+    /** True when the VPN is this app's default network (app is inside the TUN). */
+    fun isVpnDefaultNetwork(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val active = cm.activeNetwork ?: return false
+        return cm.getNetworkCapabilities(active)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
+
+    enum class UpstreamStrategy { DIRECT_NO_VPN, TUN_DEFAULT, BIND_VPN_ONLY }
+
+    /**
+     * Pure strategy logic (unit-tested).
+     * TUN_DEFAULT: app is inside the VPN TUN (e.g. WindBro/sing-box strict_route).
+     * A plain socket is captured by the TUN and system DNS returns the VPN's
+     * FakeIP mapping; explicitly binding to the VPN Network can be rejected
+     * (EPERM) or bypass the FakeIP/sniff path, so it is only a fallback.
+     * BIND_VPN_ONLY: a VPN exists but is not this app's default network, i.e.
+     * SmartProxy is likely excluded from that VPN. Never fall back to direct
+     * here: that would leak traffic outside the tunnel the user expects.
+     */
+    fun selectUpstreamStrategy(vpnPresent: Boolean, vpnIsDefault: Boolean): UpstreamStrategy = when {
+        !vpnPresent -> UpstreamStrategy.DIRECT_NO_VPN
+        vpnIsDefault -> UpstreamStrategy.TUN_DEFAULT
+        else -> UpstreamStrategy.BIND_VPN_ONLY
+    }
+
+    /** sing-box/WindBro FakeIP range 198.18.0.0/15 (pure, unit-tested). */
+    fun isFakeIpv4(ip: String): Boolean {
+        val parts = ip.split(".")
+        if (parts.size != 4) return false
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        if (parts.any { (it.toIntOrNull() ?: -1) !in 0..255 }) return false
+        return a == 198 && b in 18..19
+    }
+
     fun getUnderlyingDirectNetwork(context: Context): Network? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return null

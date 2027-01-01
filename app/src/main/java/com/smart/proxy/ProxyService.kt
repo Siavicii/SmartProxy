@@ -155,7 +155,26 @@ class ProxyService : Service() {
         controlExecutor.execute { startSocks5Server(socksPort, gen) }
     }
 
+    /**
+     * Bind the LAN-facing client socket to the underlying Wi-Fi/Ethernet
+     * network so replies to LAN clients do not enter the VPN TUN.
+     * TUN VPNs with strict_route (WindBro/sing-box) otherwise swallow or
+     * mis-route LAN replies and the proxy looks dead from other devices,
+     * even though upstream works. Upstream sockets still use the VPN.
+     */
+    private fun bindClientToLan(clientSocket: Socket) {
+        try {
+            val ip = clientSocket.inetAddress?.hostAddress ?: return
+            val isLan = ip.startsWith("127.") || ProxyConfig.isRfc1918PrivateIpv4(ip)
+            if (!isLan || !ProxyConfig.isVpnActive(this)) return
+            ProxyConfig.getUnderlyingDirectNetwork(this)?.bindSocket(clientSocket)
+        } catch (e: Exception) {
+            Log.w("SmartProxy", "LAN reply bind failed (continuing)", e)
+        }
+    }
+
     private fun dispatchClientWorker(clientSocket: Socket, handler: (Socket) -> Unit) {
+        bindClientToLan(clientSocket)
         try {
             workerPool.execute { handler(clientSocket) }
         } catch (_: RejectedExecutionException) {
@@ -309,38 +328,91 @@ class ProxyService : Service() {
         }
     }
 
+    /** Prefer IPv4 (FakeIP TUNs are IPv4-first; an IPv6 answer often dead-ends). */
+    private fun preferIpv4(addresses: Array<InetAddress>): InetAddress? =
+        addresses.firstOrNull { it is java.net.Inet4Address } ?: addresses.firstOrNull()
+
+    private fun connectPlain(connectHost: String, port: Int, timeoutMs: Int): Socket {
+        val resolved = preferIpv4(InetAddress.getAllByName(connectHost))
+            ?: throw UnknownHostException(connectHost)
+        val sock = Socket()
+        try {
+            sock.connect(InetSocketAddress(resolved, port), timeoutMs)
+            return sock
+        } catch (e: Exception) {
+            try { sock.close() } catch (_: Exception) {}
+            throw e
+        }
+    }
+
+    private fun connectBoundToVpn(vpnNet: Network, connectHost: String, port: Int, timeoutMs: Int): Socket {
+        val resolved = preferIpv4(vpnNet.getAllByName(connectHost))
+            ?: throw UnknownHostException(connectHost)
+        val sock = vpnNet.socketFactory.createSocket()
+        try {
+            sock.connect(InetSocketAddress(resolved, port), timeoutMs)
+            return sock
+        } catch (e: Exception) {
+            try { sock.close() } catch (_: Exception) {}
+            throw e
+        }
+    }
+
     /**
-     * Connect through the active VPN tunnel of ANY VPN app by binding the
-     * socket (and its DNS resolution) to the VPN Network explicitly.
-     * Without a VPN this is a plain direct connection. If the network
-     * changed under us (VPN switched/reconnected), retry once with a
-     * freshly selected network so no manual restart is needed.
+     * Connect upstream honouring the active VPN of ANY app, including TUN
+     * VPNs such as WindBro (sing-box, strict_route, FakeIP DNS, UDP rejected
+     * except DNS):
+     * - TUN_DEFAULT (app inside the TUN): plain socket + system DNS, so the
+     *   TUN captures TCP and FakeIP domain mapping/sniffing works. Explicitly
+     *   binding to the VPN Network is only a fallback (it can EPERM or skip
+     *   the FakeIP path). Both paths stay inside the tunnel: no leak.
+     * - BIND_VPN_ONLY (VPN present, not this app's default): SmartProxy is
+     *   probably excluded from that VPN. Try binding to the VPN network and
+     *   fail honestly; NEVER fall back to a direct socket, which would leak
+     *   traffic outside the tunnel while the user expects VPN protection.
+     * - DIRECT_NO_VPN: plain direct connection.
      */
     private fun connectViaDefaultTunnel(connectHost: String, port: Int, timeoutMs: Int): Socket {
-        var lastError: Exception? = null
-        repeat(2) { attempt ->
-            val vpnNet = ProxyConfig.getVpnNetwork(this)
-            val sock = try {
-                vpnNet?.socketFactory?.createSocket() ?: Socket()
-            } catch (e: Exception) { Socket() }
-            try {
-                val address = if (vpnNet != null) {
-                    InetSocketAddress(vpnNet.getByName(connectHost), port)
-                } else {
-                    InetSocketAddress(connectHost, port)
+        val vpnNet = ProxyConfig.getVpnNetwork(this)
+        val strategy = ProxyConfig.selectUpstreamStrategy(
+            vpnPresent = vpnNet != null || ProxyConfig.isVpnActive(this),
+            vpnIsDefault = ProxyConfig.isVpnDefaultNetwork(this)
+        )
+        return when (strategy) {
+            ProxyConfig.UpstreamStrategy.DIRECT_NO_VPN ->
+                connectPlain(connectHost, port, timeoutMs)
+            ProxyConfig.UpstreamStrategy.TUN_DEFAULT -> {
+                try {
+                    connectPlain(connectHost, port, timeoutMs)
+                } catch (plainErr: Exception) {
+                    if (vpnNet == null) throw plainErr
+                    try {
+                        connectBoundToVpn(vpnNet, connectHost, port, timeoutMs)
+                    } catch (_: Exception) {
+                        throw plainErr
+                    }
                 }
-                sock.connect(address, timeoutMs)
-                return sock
-            } catch (e: Exception) {
-                try { sock.close() } catch (e2: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e2) }
-                lastError = e
-                if (attempt == 0 && vpnNet != null) {
-                    // VPN may have just switched; re-select and try once more.
-                    try { Thread.sleep(400) } catch (_: Exception) {}
-                } else throw e
+            }
+            ProxyConfig.UpstreamStrategy.BIND_VPN_ONLY -> {
+                if (vpnNet == null) {
+                    throw java.io.IOException(
+                        "VPN is active but SmartProxy is outside its tunnel. " +
+                        "Remove SmartProxy from the VPN app's excluded-apps list, then retry. " +
+                        "Direct fallback is blocked to avoid leaking traffic outside the VPN."
+                    )
+                }
+                try {
+                    connectBoundToVpn(vpnNet, connectHost, port, timeoutMs)
+                } catch (e: Exception) {
+                    throw java.io.IOException(
+                        "Could not enter the active VPN tunnel (${e.message}). " +
+                        "SmartProxy is probably excluded from that VPN; remove it from " +
+                        "the VPN app's excluded-apps list. Direct fallback is blocked " +
+                        "to avoid leaking traffic outside the VPN.", e
+                    )
+                }
             }
         }
-        throw lastError ?: java.io.IOException("connect failed")
     }
 
     /**
