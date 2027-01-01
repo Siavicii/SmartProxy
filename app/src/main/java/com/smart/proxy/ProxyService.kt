@@ -70,6 +70,8 @@ class ProxyService : Service() {
         @Volatile var httpListenerBoundToLan: Boolean = false
         @Volatile var socksListenerBoundToLan: Boolean = false
         @Volatile var listenerBindError: String = ""
+        @Volatile var httpListenerAlive: Boolean = false
+        @Volatile var socksListenerAlive: Boolean = false
         @Volatile var lastUpstreamError: String = ""
         fun recordInbound(proto: String, ip: String, note: String) {
             val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
@@ -111,6 +113,8 @@ class ProxyService : Service() {
     private var vpnCallback: ConnectivityManager.NetworkCallback? = null
     private var lanCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var listenerRestartScheduled = false
+    @Volatile private var listenerSignature: String = ""
+    @Volatile private var selfTestUntilMs: Long = 0
     private var lastDownBytes: Long = 0
     private var lastUpBytes: Long = 0
     private var tickCount = 0
@@ -157,13 +161,20 @@ class ProxyService : Service() {
         return START_STICKY
     }
 
+    private fun currentListenerSignature(): String =
+        "${ProxyConfig.isVpnActive(this)}|${ProxyConfig.getLocalHotspotIp()}|" +
+            "${ProxyConfig.getLanNetwork(this)?.networkHandle}|$boundHttpPort|$boundSocksPort"
+
     @Synchronized
     private fun startListeners(httpPort: Int, socksPort: Int) {
         val gen = listenerGeneration.incrementAndGet()
+        httpListenerAlive = false
+        socksListenerAlive = false
         try { httpServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         try { socksServerSocket?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         boundHttpPort = httpPort
         boundSocksPort = socksPort
+        listenerSignature = currentListenerSignature()
         controlExecutor.execute { startHttpServer(httpPort, gen) }
         controlExecutor.execute { startSocks5Server(socksPort, gen) }
     }
@@ -245,13 +256,18 @@ class ProxyService : Service() {
     }
 
     /** Rebuild listeners after VPN/Wi-Fi change so they re-bind to the fresh LAN network. */
-    private fun scheduleListenerRestart(reason: String) {
+    private fun scheduleListenerRestart(reason: String, force: Boolean = false) {
         if (!isRunning || listenerRestartScheduled) return
+        // Network callbacks also fire for networks that already existed at
+        // startup; rebuilding then races the fresh listeners on the same
+        // ports (EADDRINUSE) and can kill them. Only rebuild on real change.
+        if (!force && currentListenerSignature() == listenerSignature) return
         listenerRestartScheduled = true
         controlExecutor.execute {
             try { Thread.sleep(800) } catch (_: Exception) {}
             listenerRestartScheduled = false
-            if (isRunning && boundHttpPort > 0 && boundSocksPort > 0) {
+            if (isRunning && boundHttpPort > 0 && boundSocksPort > 0 &&
+                (force || currentListenerSignature() != listenerSignature)) {
                 Log.i("SmartProxy", "Rebuilding listeners: $reason")
                 startListeners(boundHttpPort, boundSocksPort)
             }
@@ -263,6 +279,7 @@ class ProxyService : Service() {
         try {
             workerPool.execute { handler(clientSocket) }
         } catch (_: RejectedExecutionException) {
+            ConnectedDevicesTracker.onConnectionClosed(clientSocket.inetAddress?.hostAddress ?: "?")
             try { clientSocket.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
         }
     }
@@ -355,24 +372,58 @@ class ProxyService : Service() {
         }, 1, 1, TimeUnit.SECONDS)
     }
 
+    /** Probe our own listener; accept loop drops the probe connection. */
+    private fun selfTestListener(proto: String, port: Int, gen: Int) {
+        controlExecutor.execute {
+            try { Thread.sleep(300) } catch (_: Exception) {}
+            if (!isRunning || listenerGeneration.get() != gen) return@execute
+            val host = ProxyConfig.getLocalHotspotIp() ?: "127.0.0.1"
+            selfTestUntilMs = SystemClock.elapsedRealtime() + 3000
+            val ok = try {
+                Socket().use { it.connect(InetSocketAddress(host, port), 2000) }
+                true
+            } catch (e: Exception) {
+                Log.w("SmartProxy", "$proto listener self-test failed", e)
+                false
+            }
+            if (proto == "HTTP") httpListenerAlive = ok else socksListenerAlive = ok
+            if (!ok && isRunning && listenerGeneration.get() == gen) {
+                scheduleListenerRestart("$proto self-test failed", force = true)
+            }
+        }
+    }
+
+    private fun isSelfTestConnection(ip: String): Boolean {
+        if (SystemClock.elapsedRealtime() > selfTestUntilMs) return false
+        return ip == "127.0.0.1" || ip == ProxyConfig.getLocalHotspotIp()
+    }
+
     private fun startHttpServer(port: Int, gen: Int) {
         var server: ServerSocket? = null
         try {
             server = createBoundListener(port, "HTTP")
             httpServerSocket = server
+            selfTestListener("HTTP", port, gen)
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
-                recordInbound("HTTP", clientSocket.inetAddress?.hostAddress ?: "?", "connected")
+                val clientIp = clientSocket.inetAddress?.hostAddress ?: "?"
+                if (isSelfTestConnection(clientIp)) {
+                    try { clientSocket.close() } catch (_: Exception) {}
+                    continue
+                }
+                recordInbound("HTTP", clientIp, "connected")
+                ConnectedDevicesTracker.onConnectionOpened(clientIp)
                 dispatchClientWorker(clientSocket) { handleHttpClient(it) }
             }
         } catch (e: Exception) {
+            httpListenerAlive = false
             if (isRunning && listenerGeneration.get() == gen) {
                 SmartAiEngine.recordEvent(
                     SmartAiEngine.ErrorType.CONNECT_FAIL,
                     "HTTP:$port",
                     e.message ?: "HTTP bind failed"
                 )
-                stopSelf()
+                scheduleListenerRestart("HTTP listener died", force = true)
             }
         } finally {
             try { server?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
@@ -384,18 +435,27 @@ class ProxyService : Service() {
         try {
             server = createBoundListener(port, "SOCKS5")
             socksServerSocket = server
+            selfTestListener("SOCKS5", port, gen)
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
-                recordInbound("SOCKS5", clientSocket.inetAddress?.hostAddress ?: "?", "connected")
+                val clientIp = clientSocket.inetAddress?.hostAddress ?: "?"
+                if (isSelfTestConnection(clientIp)) {
+                    try { clientSocket.close() } catch (_: Exception) {}
+                    continue
+                }
+                recordInbound("SOCKS5", clientIp, "connected")
+                ConnectedDevicesTracker.onConnectionOpened(clientIp)
                 dispatchClientWorker(clientSocket) { handleSocks5Client(it) }
             }
         } catch (e: Exception) {
+            socksListenerAlive = false
             if (isRunning && listenerGeneration.get() == gen) {
                 SmartAiEngine.recordEvent(
                     SmartAiEngine.ErrorType.CONNECT_FAIL,
                     "SOCKS5:$port",
                     e.message ?: "SOCKS5 bind failed"
                 )
+                scheduleListenerRestart("SOCKS5 listener died", force = true)
             }
         } finally {
             try { server?.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
@@ -579,13 +639,12 @@ class ProxyService : Service() {
     private fun handleSocks5Client(client: Socket) {
         val clientIp = client.inetAddress?.hostAddress ?: "unknown"
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
-            recordInbound("SOCKS5", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
+            ConnectedDevicesTracker.onConnectionClosed(clientIp); recordInbound("SOCKS5", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
             try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             return
         }
 
         activeConnections.incrementAndGet()
-        ConnectedDevicesTracker.onConnectionOpened(clientIp)
         var targetHost = ""
         var effectiveHost = ""
         val startTime = System.currentTimeMillis()
@@ -782,13 +841,12 @@ class ProxyService : Service() {
     private fun handleHttpClient(client: Socket) {
         val clientIp = client.inetAddress?.hostAddress ?: "unknown"
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
-            recordInbound("HTTP", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
+            ConnectedDevicesTracker.onConnectionClosed(clientIp); recordInbound("HTTP", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
             try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             return
         }
 
         activeConnections.incrementAndGet()
-        ConnectedDevicesTracker.onConnectionOpened(clientIp)
         var targetHost = ""
         var effectiveHost = ""
         val startTime = System.currentTimeMillis()

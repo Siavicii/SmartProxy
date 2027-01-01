@@ -122,7 +122,13 @@ class FdSocketImpl(var fd: FileDescriptor) : SocketImpl() {
 
     fun localPortValue(): Int = localport
     fun isClosedValue(): Boolean = closed
-    fun closeFd() = close()
+    fun closeFd() {
+        // shutdown() before close(): closing an fd from another thread does
+        // not reliably wake a blocked Os.accept(); the old listener then
+        // keeps the port and steals connections from its replacement.
+        try { Os.shutdown(fd, OsConstants.SHUT_RDWR) } catch (_: Exception) {}
+        close()
+    }
 
     override fun create(stream: Boolean) {
         // fd is supplied by the factory / accept; nothing to create.

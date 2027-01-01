@@ -1107,6 +1107,8 @@ class MainActivity : AppCompatActivity() {
             append(ConnectedDevicesTracker.revision.get()); append(ProxyService.lastInboundAttempt)
             append(ProxyService.httpListenerStatus); append(ProxyService.socksListenerStatus)
             append(ProxyService.listenerBindError); append(ProxyService.lastUpstreamError)
+            append(ProxyService.httpListenerAlive); append(ProxyService.socksListenerAlive)
+            append(ProxyConfig.isKillSwitchEnabled(this@MainActivity))
             append(ProxyConfig.getTetherIp()); append(ProxyConfig.vpnMode(this@MainActivity))
             append('|')
             for (d in devices) {
@@ -1134,9 +1136,14 @@ class MainActivity : AppCompatActivity() {
                 if (ProxyService.lastUpstreamError.isNotEmpty()) {
                     append("\n⚠️ " + ProxyService.lastUpstreamError)
                 }
+                if (ProxyConfig.isKillSwitchEnabled(this@MainActivity) &&
+                    !ProxyConfig.isVpnActive(this@MainActivity)) {
+                    append("\n⚠️ Kill Switch is ON and no VPN is connected: external requests are blocked (503). Turn Kill Switch off or connect a VPN.")
+                }
             }
             tvNoDevices.text = "LAN: $ip:$port (HTTP) • SOCKS5: ${ProxyConfig.getSocksPort(this)}\n" +
-                "${ProxyService.httpListenerStatus}\n${ProxyService.socksListenerStatus}\n" +
+                "${ProxyService.httpListenerStatus} [${if (ProxyService.httpListenerAlive) "ALIVE" else "DEAD"}]\n" +
+                "${ProxyService.socksListenerStatus} [${if (ProxyService.socksListenerAlive) "ALIVE" else "DEAD"}]\n" +
                 "Last inbound: $last\n" +
                 "Windows test: ping $ip  |  Test-NetConnection $ip -Port $port" + extra
             tvNoDevices.setTextIsSelectable(true)
