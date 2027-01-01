@@ -140,6 +140,15 @@ class MainActivity : AppCompatActivity() {
         tvCountryFlag = findViewById(R.id.tvCountryFlag)
         tvLocationTitle = findViewById(R.id.tvLocationTitle)
         tvLocationSub = findViewById(R.id.tvLocationSub)
+        tvLocationSub.setTextIsSelectable(true)
+        tvLocationSub.setOnClickListener {
+            val ip = ProxyConfig.getLocalHotspotIp()
+            if (ip != null) {
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("SmartProxy", "$ip:${ProxyConfig.getPort(this)}"))
+                android.widget.Toast.makeText(this, "$ip:${ProxyConfig.getPort(this)}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         btnConnectPill = findViewById(R.id.btnConnectPill)
         tvConnectLabel = findViewById(R.id.tvConnectLabel)
         btnCopyPac = findViewById(R.id.btnCopyPac)
@@ -1095,7 +1104,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderConnectedDevices(force: Boolean = false) {
         val devices = ConnectedDevicesTracker.getDevicesSnapshot()
         val renderKey = buildString {
-            append(ConnectedDevicesTracker.revision.get())
+            append(ConnectedDevicesTracker.revision.get()); append(ProxyService.lastInboundAttempt)
             append('|')
             for (d in devices) {
                 append(d.ip).append(':').append(ProxyConfig.formatBytes(d.totalBytes.get())).append(';')
@@ -1107,6 +1116,13 @@ class MainActivity : AppCompatActivity() {
         tvDevicesHeader.text = getString(R.string.connected_devices_title, devices.size)
 
         if (devices.isEmpty()) {
+            val ip = ProxyConfig.getLocalHotspotIp() ?: "?"
+            val port = ProxyConfig.getPort(this)
+            val last = ProxyService.lastInboundAttempt.ifEmpty { "-" }
+            tvNoDevices.text = "LAN: $ip:$port (HTTP) • SOCKS5: ${ProxyConfig.getSocksPort(this)}\n" +
+                "Last inbound: $last\n" +
+                "Windows test: ping $ip  |  Test-NetConnection $ip -Port $port"
+            tvNoDevices.setTextIsSelectable(true)
             tvNoDevices.visibility = View.VISIBLE
             layoutDevicesList.removeAllViews()
             return

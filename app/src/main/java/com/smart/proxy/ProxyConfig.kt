@@ -440,7 +440,7 @@ object ProxyConfig {
                     }
                 }
             }
-            return tetherIp ?: lanIp ?: fallbackIp
+            return lanIp ?: tetherIp ?: fallbackIp // Wi-Fi LAN first; tun/VPN interfaces excluded above
         } catch (e: Exception) {
                 Log.w("SmartProxy", "ProxyConfig: suppressed exception", e)
                 return null

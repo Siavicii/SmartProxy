@@ -64,6 +64,11 @@ class ProxyService : Service() {
         var activePort: Int = 8080
         @Volatile
         var activeSocksPort: Int = 8081
+        @Volatile var lastInboundAttempt: String = ""
+        fun recordInbound(proto: String, ip: String, note: String) {
+            val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            lastInboundAttempt = "$t $proto $ip $note"
+        }
     }
 
     private data class UpstreamResult(
@@ -267,6 +272,7 @@ class ProxyService : Service() {
             httpServerSocket = server
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
+                recordInbound("HTTP", clientSocket.inetAddress?.hostAddress ?: "?", "connected")
                 dispatchClientWorker(clientSocket) { handleHttpClient(it) }
             }
         } catch (e: Exception) {
@@ -293,6 +299,7 @@ class ProxyService : Service() {
             socksServerSocket = server
             while (isRunning && listenerGeneration.get() == gen) {
                 val clientSocket = server.accept()
+                recordInbound("SOCKS5", clientSocket.inetAddress?.hostAddress ?: "?", "connected")
                 dispatchClientWorker(clientSocket) { handleSocks5Client(it) }
             }
         } catch (e: Exception) {
@@ -487,7 +494,7 @@ class ProxyService : Service() {
     private fun handleSocks5Client(client: Socket) {
         val clientIp = client.inetAddress?.hostAddress ?: "unknown"
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
-            RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
+            recordInbound("SOCKS5", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "SOCKS5", clientIp)
             try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             return
         }
@@ -690,7 +697,7 @@ class ProxyService : Service() {
     private fun handleHttpClient(client: Socket) {
         val clientIp = client.inetAddress?.hostAddress ?: "unknown"
         if (ConnectedDevicesTracker.isBlocked(clientIp)) {
-            RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
+            recordInbound("HTTP", clientIp, "BLOCKED"); RequestLogTracker.record(clientIp, RequestLogTracker.RouteType.BLOCKED, "HTTP", clientIp)
             try { client.close() } catch (e: Exception) { Log.w("SmartProxy", "ProxyService: suppressed exception", e) }
             return
         }

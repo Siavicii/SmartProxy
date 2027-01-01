@@ -137,7 +137,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/location_offline_sub"
                             android:textColor="#8E8E93"
-                            android:textSize="12sp"
+                            android:textSize="15sp"
                             android:layout_marginTop="2dp" />
                     </LinearLayout>
 
